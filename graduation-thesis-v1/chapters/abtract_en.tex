@@ -1,0 +1,16 @@
+\begin{center}
+\textbf{\large{Abstract}}
+\end{center}
+
+\addcontentsline{toc}{chapter}{Abstract}
+
+\begin{small}
+
+This thesis focuses on the problem of table extraction from unstructured PDF documents, which is considered one of the major challenges in building databases for \textbf{Retrieval Augmented Generation (RAG)} systems. Experimental evaluation on the benchmark dataset \textbf{PubTab\-Net} shows that traditional rule-based and pure OCR approaches suffer from significant limitations in accuracy (below 20\%) because they are unable to effectively handle borderless tables or complex merged-cell structures.
+
+To address this issue, we propose an extraction pipeline based on the deep learning model \textbf{U-Net} for granular semantic segmentation. The proposed approach simultaneously predicts five structural mask classes, including row/column boundaries, headers, and spanning cell regions. Experimental results demonstrate that the proposed solution not only significantly improves cell-level accuracy compared with popular libraries such as Docling (67.08\%), but also standardizes the extracted output into Markdown format. This representation enhances information retrieval capabilities for large language models (LLMs) and reduces contextual hallucination in artificial intelligence systems.
+
+\vspace*{1cm}
+\textbf{Keywords}: Table Extraction, Semantic Segmentation, U-Net, RAG Pipeline, PubTabNet.
+
+\end{small}

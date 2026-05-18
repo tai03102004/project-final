@@ -1,5 +1,0 @@
-[core]
-    remote = calkit
-    autostage = true
-['remote "calkit"']
-    url = ck://calkit/example-basic

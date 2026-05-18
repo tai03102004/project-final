@@ -1,0 +1,16 @@
+\begin{center}
+\textbf{\large{Tóm tắt}}
+\end{center}
+
+\addcontentsline{toc}{chapter}{Tóm tắt}
+
+\begin{small}
+
+Nội dung đồ án tập trung giải quyết bài toán trích xuất dữ liệu bảng biểu (table extraction) từ các tài liệu định dạng PDF không cấu trúc – một trong những thách thức lớn nhất trong việc xây dựng cơ sở dữ liệu cho hệ thống \textbf{Retrieval Augmented Generation (RAG)}. Qua khảo sát thực nghiệm trên tập dữ liệu chuẩn \textbf{PubTabNet}, các phương pháp truyền thống dựa trên luật (rule-based) và OCR thuần túy cho thấy sự hạn chế nghiêm trọng về độ chính xác (dưới 20\%) do không thể xử lý các bảng biểu không viền hoặc có cấu trúc ô gộp phức tạp.
+
+Để giải quyết vấn đề này, chúng tôi đề xuất quy trình trích xuất dựa trên mô hình học sâu \textbf{U-Net} để phân đoạn ngữ nghĩa chi tiết (Granular Semantic Segmentation). Phương pháp này thực hiện dự đoán đồng thời 5 lớp mặt nạ cấu trúc (structure masks) bao gồm ranh giới hàng/cột, tiêu đề và các vùng ô gộp. Kết quả thực nghiệm cho thấy giải pháp đề xuất không chỉ cải thiện đáng kể độ chính xác mức ô (cell-level accuracy) so với các thư viện phổ biến như Docling (67.08\%), mà còn chuẩn hóa dữ liệu đầu ra dưới dạng Markdown, giúp tối ưu hóa khả năng truy xuất thông tin của các mô hình ngôn ngữ lớn (LLM), giảm thiểu hiện tượng sai lệch ngữ cảnh trong các hệ thống trí tuệ nhân tạo.
+
+\vspace*{1cm}
+\textbf{Từ khóa}: Trích xuất bảng (Table Extraction), Phân đoạn ngữ nghĩa (Semantic Segmentation), U-Net, RAG Pipeline, PubTabNet.
+
+\end{small}

@@ -1,0 +1,18 @@
+\chapter*{Kết luận}
+\addcontentsline{toc}{chapter}{Kết luận}
+
+Luận văn này tập trung nghiên cứu bài toán trích xuất cấu trúc bảng từ hình ảnh tài liệu khoa học nhằm phục vụ cho các hệ thống RAG. Trong các tài liệu học thuật, bảng biểu thường chứa nhiều thông tin định lượng quan trọng, tuy nhiên các phương pháp trích xuất truyền thống thường không bảo toàn được cấu trúc hàng--cột của bảng, dẫn đến mất mát ngữ nghĩa dữ liệu. Vì vậy, mục tiêu chính của đề tài là xây dựng một hệ thống có khả năng nhận diện và tái cấu trúc bảng một cách chính xác, đồng thời trích xuất nội dung văn bản ở mức ô để duy trì tính toàn vẹn của dữ liệu.
+
+Để giải quyết bài toán này, luận văn đã đề xuất một quy trình end-to-end kết hợp giữa phân đoạn ngữ nghĩa, hậu xử lý cấu trúc bảng và nhận dạng ký tự quang học (OCR). Mô hình học sâu được sử dụng để dự đoán các thành phần cấu trúc quan trọng của bảng như ranh giới hàng, cột, tiêu đề và ô gộp. Sau đó, hệ thống tiến hành tái cấu trúc lưới bảng và sử dụng OCR để trích xuất nội dung văn bản từ từng ô dữ liệu. Quy trình được thiết kế theo hướng tự động hóa toàn bộ quá trình xử lý và có khả năng thích ứng với nhiều dạng bảng khác nhau trong tài liệu khoa học.
+
+Kết quả thực nghiệm cho thấy phương pháp đề xuất đạt hiệu quả tốt trong bài toán trích xuất cấu trúc bảng trên tập dữ liệu PubTabNet. Hệ thống có khả năng nhận diện tương đối chính xác các thành phần cấu trúc của bảng và duy trì tốt quan hệ hàng--cột trong quá trình tái cấu trúc dữ liệu. So với nhiều phương pháp baseline phổ biến, quy trình đề xuất cho kết quả chính xác hơn trong bài toán nhận diện ô bảng và trích xuất nội dung văn bản, cho thấy tiềm năng ứng dụng trong các hệ thống RAG thực tế.
+
+Mặc dù đạt được kết quả khả quan, hệ thống vẫn còn một số hạn chế như đã được phân tích trong Mục~\hyperref[sec:error_analysis]{\ref*{sec:error_analysis}}. Cụ thể, việc xử lý các bảng phức tạp, bảng nhiều màu hoặc bảng không có đường viền vẫn còn gặp khó khăn trong một số trường hợp. Ngoài ra, chất lượng OCR đối với các ký hiệu khoa học đặc biệt vẫn chưa thật sự ổn định, và tốc độ xử lý của toàn bộ quy trình vẫn còn tương đối cao đối với các yêu cầu triển khai thời gian thực.
+
+Trên cơ sở các hạn chế đã phân tích, hướng phát triển trong tương lai của đề tài tập trung vào việc nâng cao độ chính xác và tối ưu hiệu năng của hệ thống. Một số hướng cải tiến tiềm năng bao gồm mở rộng và đa dạng hóa dữ liệu huấn luyện, cải tiến phương pháp tạo mask cho bảng borderless, áp dụng các kiến trúc segmentation dựa trên transformer, cũng như fine-tune các mô hình OCR trên dữ liệu khoa học chuyên biệt. Bên cạnh đó, các kỹ thuật tối ưu hóa mô hình như pruning, quantization hoặc batch inference cũng có thể được áp dụng nhằm giảm thời gian suy luận và cải thiện khả năng triển khai thực tế.
+
+Tổng kết, luận văn đã đóng góp một giải pháp trích xuất bảng có cấu trúc hiệu quả, giúp chuyển đổi dữ liệu bảng trong tài liệu khoa học thành dạng có cấu trúc phục vụ cho các hệ thống RAG. Ngoài ra, hệ thống được đóng gói thành thư viện Python \texttt{ragtab} và công bố công khai trên 
+\href{https://github.com/tai03102004/rag-table}{GitHub} 
+và 
+\href{https://pypi.org/project/ragtab/}{PyPI}, 
+giúp cộng đồng có thể dễ dàng cài đặt, tích hợp và tiếp tục phát triển trong các ứng dụng thực tế.

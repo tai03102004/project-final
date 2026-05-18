@@ -1,0 +1,427 @@
+\chapter{Cơ sở lý thuyết}
+
+Chương này trình bày các nền tảng lý thuyết cần thiết cho bài toán nhận diện cấu trúc bảng, bao gồm kiến trúc RAG (là bối cảnh ứng dụng), các mô hình học sâu cho phân đoạn ảnh, và các phương pháp liên quan đến việc trích xuất dữ liệu bảng.
+
+% ═══════════════════════════════════════════════════════════
+\section{Kiến trúc Retrieval-Augmented Generation (RAG) và nhu cầu trích xuất bảng}
+% ═══════════════════════════════════════════════════════════
+
+\subsection{Khái niệm RAG}
+
+Retrieval-Augmented Generation (RAG) là một kiến trúc kết hợp giữa hệ thống truy xuất thông tin và mô hình ngôn ngữ lớn (LLM). Được giới thiệu lần đầu bởi Lewis và cộng sự (2020), nhằm cung cấp tri thức cập nhật và chính xác hơn so với việc chỉ dựa vào tham số nội tại của LLM \cite{lewis2020rag}. Thay vì sinh câu trả lời từ tri thức đã học, RAG cho phép truy xuất các đoạn văn bản liên quan từ một cơ sở tri thức bên ngoài và sử dụng chúng làm ngữ cảnh cho LLM.
+
+\subsection{Kiến trúc tổng thể của hệ thống RAG}
+
+Một hệ thống RAG điển hình bao gồm ba thành phần chính phối hợp với nhau:
+
+\begin{itemize}
+    \item \textbf{Thành phần Lập chỉ mục (Indexing):} Tài liệu gốc được chia nhỏ thành các đoạn văn bản (chunk), sau đó được chuyển đổi thành các vector nhúng (embedding vector) bằng mô hình encoder và lưu trữ trong cơ sở dữ liệu vector (vector database) như FAISS, Chroma, hoặc Pinecone.
+    
+    \item \textbf{Thành phần Truy xuất (Retrieval):} Khi nhận câu hỏi từ người dùng, hệ thống tạo vector nhúng cho câu hỏi và tìm kiếm các đoạn văn bản có độ tương đồng cao nhất (thường dùng cosine similarity) trong cơ sở dữ liệu vector.
+    
+    \item \textbf{Thành phần Sinh văn bản (Generation):} Các đoạn văn bản được truy xuất được ghép nối với câu hỏi gốc tạo thành một prompt đầy đủ, sau đó được đưa vào LLM (như GPT-4, LLaMA, hay Gemini) để sinh câu trả lời cuối cùng.
+\end{itemize}
+
+\subsection{Vai trò của dữ liệu bảng biểu trong hệ thống RAG}
+
+Trong các tài liệu khoa học, kinh tế và kỹ thuật, thông tin định lượng thường được trình bày dưới dạng bảng biểu với cấu trúc hàng-cột có ý nghĩa ngữ nghĩa rõ ràng. Tuy nhiên, các bộ trích xuất PDF thông thường như PyPDF2~\cite{pypdf2} và pdfplumber~\cite{pdfplumber} thường phá vỡ cấu trúc bảng khi chuyển đổi sang văn bản thuần túy, làm mất đi mối quan hệ giữa các ô. Điều này dẫn đến việc dữ liệu có cấu trúc bị biến thành chuỗi văn bản vô nghĩa, gây khó khăn cho LLM trong việc suy luận logic.
+
+Do đó, để khai thác hiệu quả tri thức từ bảng biểu trong các hệ thống RAG, cần có một phương pháp trích xuất và tái cấu trúc bảng chính xác. Nghiên cứu này tập trung giải quyết bài toán nhận diện cấu trúc bảng từ hình ảnh, nhằm cung cấp đầu vào chất lượng cao (dưới dạng Markdown hoặc JSON) cho các quy trình RAG.
+
+% ═══════════════════════════════════════════════════════════
+\section{Mạng nơ-ron tích chập}
+% ═══════════════════════════════════════════════════════════
+
+\subsection{Nguyên lý hoạt động}
+
+Mạng nơ-ron tích chập (Convolutional Neural Network) là một trong những kiến trúc nền tảng trong các bài toán thị giác máy tính \cite{lecun1998gradient}. Không giống với mạng nơ-ron đầy đủ kết nối (fully connected), CNN được thiết kế để khai thác cấu trúc không gian của dữ liệu hình ảnh thông qua phép tích chập (convolution) và các cơ chế đặc trưng
+
+Cụ thể, CNN tận dụng tính chất dịch chuyển của hình ảnh thông qua hai cơ chế chính:
+
+\begin{itemize}
+\item \textbf{Kết nối cục bộ (Local Connectivity):} Mỗi nơ-ron chỉ kết nối với một vùng nhỏ (receptive field) của đầu vào thay vì toàn bộ ảnh, giúp giảm đáng kể số lượng tham số cần học và tập trung vào các đặc trưng cục bộ.
+
+\item \textbf{Chia sẻ trọng số (Weight Sharing):} Một bộ lọc (filter/kernel) được áp dụng lặp lại trên toàn bộ ảnh, cho phép mô hình phát hiện cùng một đặc trưng ở nhiều vị trí khác nhau.
+
+\end{itemize}
+
+\subsection{Các lớp cơ bản trong CNN}
+
+Một kiến trúc CNN điển hình bao gồm các loại lớp dưới đây, được xếp chồng theo cấu trúc phân cấp nhằm trích xuất đặc trưng từ mức thấp đến mức cao:
+
+\begin{itemize}
+\item \textbf{Lớp tích chập (Convolutional Layer):} Thực hiện phép tích chập giữa đầu vào và một tập các bộ lọc (kernel) nhằm trích xuất đặc trưng không gian. Mỗi kernel có kích thước nhỏ (thường $3 \times 3$ hoặc $5 \times 5$) và có cùng số kênh với đầu vào, được trượt trên toàn bộ ảnh với một bước nhảy (stride) xác định. Với stride = 1, padding = 0, phép tính tại mỗi vị trí được biểu diễn:
+\[
+Y_{i,j,f} = \sum_{m=1}^{k_h} \sum_{n=1}^{k_w} \sum_{c=1}^{C} 
+K_{m,n,c,f} \cdot X_{i+m-1, j+n-1, c} + b_f
+\]
+Trong đó, $X \in \mathbb{R}^{H \times W \times C}$ là tensor ảnh đầu vào. 
+Trong bài toán này, $X$ là ảnh bảng biểu, sau đó được chuyển đổi sang định dạng PNG và resize về kích thước 
+$384 \times 384$ pixels với $C = 3$ kênh màu RGB. 
+$K_{m,n,c,f}$ là kernel của filter thứ $f$, 
+$b_f$ là bias tương ứng với filter $f$, 
+và $(i, j)$ là vị trí trên feature map đầu ra.
+
+Nhờ cơ chế chia sẻ trọng số (weight sharing), cùng một kernel được áp dụng trên toàn bộ ảnh, giúp mô hình phát hiện các đặc trưng giống nhau tại nhiều vị trí khác nhau, đồng thời giảm đáng kể số lượng tham số cần học. Ở các lớp đầu, mô hình thường học các đặc trưng cấp thấp như cạnh hoặc góc, trong khi các lớp sâu hơn học các đặc trưng trừu tượng và phức tạp hơn.
+
+\item \textbf{Hàm kích hoạt ReLU:} $f(x) = \max(0, x)$. Hàm này đưa tính phi tuyến vào mô hình, giữ lại các giá trị dương và loại bỏ giá trị âm. So với sigmoid hoặc tanh, ReLU giúp giảm hiện tượng gradient biến mất và tăng hiệu quả huấn luyện trong các mạng sâu.
+
+\item \textbf{Các lớp bổ trợ:} Batch Normalization chuẩn hoá đầu ra của mỗi mini-batch nhằm ổn định quá trình huấn luyện và đóng vai trò như một dạng regularization nhẹ, góp phần giảm thiểu overfitting. Pooling Layer (max/average pooling) giảm kích thước không gian của feature map, từ đó giảm chi phí tính toán và tăng tính bất biến với các biến đổi nhỏ về vị trí. Fully Connected Layer thường được đặt ở cuối mạng, kết hợp các đặc trưng đã trích xuất để thực hiện phân loại cuối cùng.
+
+\end{itemize}
+
+% ═══════════════════════════════════════════════════════════
+\section{Mạng U-Net}
+% ═══════════════════════════════════════════════════════════
+
+\subsection{Giới thiệu sơ lược về U-Net}
+
+U-Net được đề xuất bởi Olaf Ronneberger và cộng sự (2015) \cite{ronneberger2015unet} cho bài toán phân đoạn ảnh y tế. Tên gọi xuất phát từ hình dạng đối xứng kiểu chữ U của kiến trúc encoder-decoder: nhánh encoder trích xuất đặc trưng và giảm kích thước không gian, còn nhánh decoder giải mã đặc trưng và khôi phục độ phân giải gốc. Mặc dù ban đầu được thiết kế cho ảnh y sinh, U-Net hiện được sử dụng rộng rãi trong nhiều bài toán phân đoạn ảnh, bao gồm cả xử lý tài liệu và phân đoạn cấu trúc bảng.
+
+U-Net được xây dựng dựa trên kiến trúc encoder–decoder, trong đó nhánh encoder giúp trích xuất đặc trưng và giảm kích thước không gian, còn nhánh decoder là về giải mã đặc trưng giúp khôi phục lại độ phân giải của ảnh. Ưu điểm nổi bật của U-Net so với các kiến trúc trước đó (như FCN -- Fully Convolutional Network) là khả năng tạo ra kết quả phân đoạn chi tiết ở mức pixel. Điều này đạt được nhờ cơ chế skip connections, cho phép kết hợp thông tin đặc trưng từ các tầng nông và tầng sâu, từ đó cải thiện độ chính xác, đặc biệt trong các trường hợp dữ liệu huấn luyện không quá lớn.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.9\linewidth]{figures/unet_architecture}
+    \caption{Kiến trúc U-Net với cấu trúc encoder-decoder đối xứng, 
+    trích từ \cite{ronneberger2015unet}}
+    \label{fig:unet}
+\end{figure}
+
+Điểm cốt lõi tạo nên hiệu quả của U-Net so với các kiến trúc trước đó (như FCN -- Fully Convolutional Network) là cơ chế \textbf{skip connections}. Cụ thể, các feature map từ encoder được kết nối trực tiếp với các feature map đã được upsampling ở decoder tương ứng, thường thông qua phép nối trước khi đưa qua các khối tích chập tiếp theo.
+
+Trong quá trình downsampling, encoder có xu hướng làm mất các thông tin không gian chi tiết như vị trí chính xác của từng pixel hay các ranh giới mỏng. Skip connections giúp decoder khôi phục các thông tin này bằng cách kết hợp đặc trưng cục bộ (low-level features) từ encoder với đặc trưng ngữ cảnh (high-level features) ở các tầng sâu. Cơ chế này đặc biệt quan trọng trong bài toán phân đoạn cấu trúc bảng, nơi các đường biên giữa hàng và cột thường rất mảnh và dễ bị mất trong quá trình trích xuất đặc trưng.
+
+Chi tiết kiến trúc cụ thể của mô hình đề xuất trong nghiên cứu này (EfficientNet-B4 U-Net) được trình bày trong Chương~\ref{chap:c3}.
+
+% ═══════════════════════════════════════════════════════════
+\section{EfficientNet và chiến lược Compound Scaling}
+% ═══════════════════════════════════════════════════════════
+
+\subsection{Vấn đề của việc mở rộng mô hình truyền thống}
+
+EfficientNet, được đề xuất bởi Mingxing Tan và Quoc V. Le (2019) \cite{tan2019efficientnet} từ Google Brain, đưa ra một phương pháp mở rộng mô hình CNN có nguyên tắc hơn so với các cách tiếp cận truyền thống. Trước đó, việc cải thiện độ chính xác của CNN thường tập trung vào ba hướng độc lập: tăng chiều sâu (depth), chiều rộng (width), hoặc độ phân giải đầu vào (resolution). Tuy nhiên, mỗi hướng riêng lẻ đều có hạn chế -- tăng depth quá mức dễ gây gradient biến mất, mở rộng width làm tăng tham số nhưng không tương xứng với cải thiện độ chính xác, còn tăng resolution làm chi phí tính toán và bộ nhớ tăng lên đáng kể.
+
+EfficientNet đề xuất \textbf{Compound Scaling}, đồng thời mở rộng cả ba chiều theo một hệ số tổng hợp $\varphi$ duy nhất:
+
+\begin{equation*}
+    \text{depth: } d = \alpha^{\varphi}, \quad
+    \text{width: } w = \beta^{\varphi}, \quad
+    \text{resolution: } r = \gamma^{\varphi}
+\end{equation*}
+
+trong đó $\alpha, \beta, \gamma \geq 1$ là các hệ số được xác định qua Neural Architecture Search (NAS) với ràng buộc $\alpha \cdot \beta^2 \cdot \gamma^2 \approx 2$, đảm bảo tổng FLOPS tăng xấp xỉ $2^{\varphi}$ lần. Họ EfficientNet gồm các biến thể từ B0 đến B7, tương ứng với các giá trị $\varphi$ tăng dần. Lý do lựa chọn EfficientNet-B4 làm encoder trong nghiên cứu này được trình bày chi tiết trong Chương~\ref{chap:c3}.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.85\linewidth]{figures/efficientnet_scaling.png}
+    \caption{Phương pháp compound scaling trong EfficientNet 
+    \cite{tan2019efficientnet}}
+    \label{fig:efficientnet_scaling}
+\end{figure}
+
+% ═══════════════════════════════════════════════════════════
+\section{Phân đoạn ngữ nghĩa (Semantic Segmentation)}
+% ═══════════════════════════════════════════════════════════
+
+\subsection{Định nghĩa và phân loại}
+
+Phân đoạn ảnh (Image Segmentation) là bài toán gán nhãn cho từng pixel trong ảnh đầu vào. Bài toán này có thể được chia thành ba loại chính:
+
+\begin{itemize}
+    \item \textbf{Phân đoạn ngữ nghĩa (Semantic Segmentation):} Gán cùng một nhãn cho tất cả các pixel thuộc cùng một lớp ngữ nghĩa, không phân biệt các cá thể riêng lẻ.
+    
+    \item \textbf{Phân đoạn thực thể (Instance Segmentation):} Phân biệt các cá thể riêng lẻ trong cùng một lớp.
+    
+    \item \textbf{Phân đoạn toàn diện (Panoptic Segmentation):} Kết hợp cả hai loại trên.
+
+\end{itemize}
+
+Trong nghiên cứu này, bài toán phân đoạn cấu trúc bảng được xây dựng dưới dạng \textbf{phân đoạn ngữ nghĩa với nhiều lớp (multi-class semantic segmentation) theo hướng dự đoán đa kênh (multi-channel output)}, trong đó mỗi lớp được biểu diễn bởi một bản đồ nhị phân riêng biệt, cho phép một pixel có thể thuộc nhiều lớp đồng thời để biểu diễn các đặc trưng chồng lấp.
+
+\subsection{Hàm mất mát cho bài toán phân đoạn}
+\label{sec:loss_functions}
+
+Trong bài toán phân đoạn đa nhãn, mỗi kênh đầu ra được xem như một 
+bài toán phân loại nhị phân độc lập tại mức pixel. Để tối ưu mô hình, 
+các nghiên cứu hiện đại thường kết hợp nhiều hàm mất mát nhằm xử lý 
+đồng thời các thách thức: mất cân bằng lớp, độ chồng 
+lấp vùng phân đoạn và độ chính xác tại ranh giới. Mục này 
+trình bày bốn hàm mất mát phổ biến trong phân đoạn nhị phân, làm cơ 
+sở cho hàm mất mát tổ hợp được đề xuất trong Chương~\ref{chap:c3}.
+
+\subsubsection{Binary Cross-Entropy Loss (BCE)}
+
+BCE là hàm mất mát tiêu chuẩn cho bài toán phân loại nhị phân, 
+tính trung bình mất mát trên từng pixel:
+\begin{equation}
+    \mathcal{L}_{BCE} = -\frac{1}{N} \sum_{i=1}^{N} \left[ 
+    y_i \log(\hat{y}_i) + (1 - y_i) \log(1 - \hat{y}_i) \right]
+\end{equation}
+trong đó $N$ là tổng số pixel, $y_i \in \{0, 1\}$ là nhãn ground 
+truth của pixel thứ $i$, và $\hat{y}_i \in [0, 1]$ là xác suất 
+dự đoán (sau hàm sigmoid).
+
+\subsubsection{Dice Loss}
+
+Dice Loss được xây dựng từ hệ số Dice (\textit{Dice coefficient}), 
+một thước đo độ chồng lấp giữa hai tập:
+\begin{equation}
+\mathcal{L}_{Dice} = 1 - \frac{2 |P \cap T| + \varepsilon}
+{|P| + |T| + \varepsilon}
+\end{equation}
+trong đó $P$ là tập pixel dự đoán dương, $T$ là tập pixel dương 
+trong ground truth, $|P \cap T| = \sum_i \hat{y}_i \cdot y_i$ là 
+độ chồng lấp (tính trên xác suất liên tục để đảm bảo khả vi), và 
+$\varepsilon$ là hằng số nhỏ (thường $10^{-6}$) để tránh chia cho 
+0 khi $|P| = |T| = 0$.
+
+\subsubsection{Focal Loss}
+
+Focal Loss~\cite{lin2017focal} được Lin và cộng sự đề xuất năm 
+2017, nhằm giải quyết bài toán mất cân bằng lớp nghiêm trọng trong 
+phát hiện đối tượng. Công thức:
+\begin{equation}
+    \mathcal{L}_{Focal} = -\alpha (1 - p_t)^\gamma \log(p_t)
+\end{equation}
+trong đó $p_t$ là xác suất dự đoán của lớp đúng (nếu nhãn thật là 
+1 thì $p_t = \hat{y}$, ngược lại $p_t = 1 - \hat{y}$). Hai siêu 
+tham số:
+\begin{itemize}
+    \item $\alpha \in [0, 1]$: \textit{class weight}, cân bằng 
+    đóng góp giữa hai lớp. Giá trị $\alpha$ lớn hơn $0.5$ ưu tiên 
+    lớp foreground.
+    
+    \item $\gamma \geq 0$: \textit{focusing parameter}, điều chỉnh 
+    mức độ tập trung vào các pixel khó. Khi $\gamma = 0$, Focal 
+    Loss thoái hóa thành BCE có trọng số. Khi $\gamma$ tăng, các 
+    pixel dễ phân loại ($p_t$ gần 1) bị giảm trọng số mạnh -- với 
+    $\gamma = 2$, pixel có $p_t = 0.9$ có loss giảm 100 lần so với 
+    BCE chuẩn.
+\end{itemize}
+
+\subsubsection{Boundary Loss}
+
+Trong bài toán phân đoạn cấu trúc, các pixel ở \textit{biên} (cạnh 
+của mask) khó dự đoán hơn các pixel nằm sâu bên trong vùng. Boundary 
+Loss tăng trọng số mất mát cho các pixel này nhằm cải thiện độ 
+chính xác tại ranh giới. Một dạng đơn giản và hiệu quả là 
+\textit{weighted BCE}:
+\begin{equation}
+    \mathcal{L}_{Boundary} = \frac{1}{N} \sum_{i=1}^{N} 
+    (1 + \lambda \cdot B_i) \cdot \text{BCE}_i
+\end{equation}
+trong đó:
+\begin{itemize}
+    \item $B_i \in \{0, 1\}$ là chỉ thị pixel $i$ có thuộc biên 
+    của ground truth hay không. Mask biên $B$ được trích xuất 
+    thông qua phép erosion hình thái học: $B = T - \text{erode}(T)$, 
+    giữ lại chỉ các pixel ở cạnh của vùng dương.
+    
+    \item $\lambda > 0$ là hệ số khuếch đại, xác định mức độ ưu 
+    tiên của các pixel biên so với các pixel khác.
+\end{itemize}
+
+\subsection{Độ đo đánh giá: mean Intersection over Union (mIoU)}
+
+Intersection over Union (IoU), còn gọi là chỉ số Jaccard, là một độ đo tiêu chuẩn cho bài toán phân đoạn ảnh:
+\begin{equation}
+    IoU = \frac{|P \cap T|}{|P \cup T|} = \frac{TP}{TP + FP + FN}
+\end{equation}
+trong đó $TP$, $FP$, $FN$ lần lượt là số lượng True Positive, False Positive và False Negative. IoU bằng 1 nghĩa là dự đoán hoàn hảo; bằng 0 nghĩa là không có sự trùng khớp.
+
+Mean IoU (mIoU) được tính bằng cách lấy trung bình IoU trên tất cả các lớp, trong đó IoU được tính riêng cho từng lớp dưới dạng bài toán nhị phân. Đây là một trong những chỉ số chính được sử dụng để đánh giá và so sánh các mô hình trong nghiên cứu này:
+\begin{equation}
+    \text{mIoU} = \frac{1}{N} \sum_{i=1}^{N} IoU_i
+\end{equation}
+trong đó $N = 5$ là số lớp phân đoạn.
+
+% ═══════════════════════════════════════════════════════════
+\section{Bài toán nhận diện cấu trúc bảng}
+% ═══════════════════════════════════════════════════════════
+
+\subsection{Phân loại bảng và thách thức}
+
+Bảng biểu trong tài liệu khoa học thường được chia thành hai loại chính:
+
+\begin{itemize}
+    \item \textbf{Bảng có viền (Bordered/Ruled Tables):} Các ô được phân tách rõ ràng bởi các đường kẻ ngang và dọc. Loại bảng này tương đối dễ xử lý hơn so với các phương pháp truyền thống bằng các phương pháp phát hiện đường thẳng (Hough Transform, OpenCV morphological operations).
+    
+    \item \textbf{Bảng không viền (Borderless Tables):} Cấu trúc hàng và cột của loại bảng này chỉ được định hình thông qua căn lề văn bản và các khoảng trắng (whitespace). Đây là định dạng phổ biến trong các báo cáo chuyên sâu hoặc tài liệu khoa học, đồng thời cũng là thách thức lớn nhất đối với các phương pháp nhận diện truyền thống dựa trên quy tắc (rule-based).
+\end{itemize}
+
+Các thách thức chính trong nhận diện cấu trúc bảng từ ảnh:
+
+\begin{enumerate}
+    \item \textbf{Ô gộp (Spanning Cells):} Các ô trải dài qua nhiều hàng hoặc nhiều cột phá vỡ cấu trúc lưới đều đặn, gây khó khăn cho các phương pháp dựa trên lưới.
+    
+    \item \textbf{Cấu trúc tiêu đề phức tạp:} Bảng biểu trong tài liệu khoa học thường có cấu trúc tiêu đề đa cấp với các ký hiệu toán học, đơn vị đo lường, và ghi chú.
+    
+    \item \textbf{Sự mất cân bằng lớp:} Sau bước tiền xử lý và chuẩn hóa kích thước (resize), các đường kẻ ranh giới hoặc cạnh của ô bảng thường chỉ có độ dày từ 1 đến 3 pixel. Điều này dẫn đến hiện tượng mất cân bằng lớp nghiêm trọng, khi lớp nền (background) có thể chiếm tới hơn 95\% tổng số pixel, gây khó khăn cho việc hội tụ của các mô hình học sâu.
+    
+    \item \textbf{Biến dạng ảnh:} Trong các tài liệu quét (scan) thực tế, hình ảnh thường gặp phải các vấn đề về biến dạng hình học (nghiêng, lệch), hiện tượng mờ nhòe (blur) hoặc nhiễu kỹ thuật số. Những yếu tố này trực tiếp làm suy giảm độ chính xác của quá trình phân đoạn và trích xuất đặc trưng.
+\end{enumerate}
+
+\subsection{Các thành phần phân đoạn trong nghiên cứu này}
+
+Bài toán nhận diện cấu trúc bảng được mô hình hóa dưới dạng bài toán phân đoạn đa nhãn với 5 thành phần:
+
+\begin{enumerate}
+    \item \textbf{Row Boundary (Ranh giới hàng):} Các đường ngang phân chia bảng thành các hàng. Được biểu diễn bằng các vùng pixel có dạng dải ngang tại vị trí trung điểm giữa hai hàng liền kề.
+    
+    \item \textbf{Column Boundary (Ranh giới cột):} Các đường dọc phân chia bảng thành các cột.Đây là một trong những thành phần khó nhận diện do mask rất mỏng (3--5 pixel rộng).
+    
+    \item \textbf{Column Header (Tiêu đề cột):} Vùng chứa tiêu đề của các cột, thường nằm ở phần đầu của bảng và có định dạng khác biệt (in đậm, nền xám).
+    
+    \item \textbf{Row Header (Tiêu đề hàng):} Vùng chứa tiêu đề của các hàng, thường ở cột đầu tiên và không xuất hiện trong tất cả các bảng.
+    
+    \item \textbf{Spanning Cell (Ô gộp):} Là các ô trải dài trên nhiều hàng hoặc cột, làm phá vỡ cấu trúc lưới đồng nhất. Đây là thành phần phổ biến trong các bảng phức tạp, gây khó khăn lớn cho việc xác định quan hệ hàng-cột và trích xuất dữ liệu chính xác.
+\end{enumerate}
+
+% ═══════════════════════════════════════════════════════════
+\section{Tập dữ liệu sử dụng}
+\label{sec:datasets}
+% ═══════════════════════════════════════════════════════════
+
+Nghiên cứu sử dụng hai tập dữ liệu với vai trò khác nhau: \textbf{PubTables-1M} cho giai đoạn huấn luyện mô hình phân đoạn, và \textbf{PubTabNet} cho giai đoạn đánh giá quy trình trích xuất nội dung trong so sánh với các phương pháp liên quan. Việc sử dụng hai tập dữ liệu độc lập (cross-dataset evaluation) giúp đánh giá khách quan khả năng tổng quát hóa của mô hình.
+
+\subsection{PubTables-1M (Microsoft Research)}
+
+\subsubsection{Tổng quan}
+ 
+PubTables-1M~\cite{smock2022pubtables} là tập dữ liệu lớn nhất hiện có cho bài toán nhận diện cấu trúc bảng, được phát triển bởi Microsoft Research và công bố tại CVPR 2022. Tập dữ liệu được thu thập từ các bài báo khoa học trong kho lưu trữ \textit{PubMed Central Open Access} (PMCOA) -- một nguồn tài liệu khoa học mở trong lĩnh vực y sinh học.
+ 
+PubTables-1M được thiết kế để hỗ trợ \textbf{ba tác vụ} con của trích xuất bảng:
+\begin{itemize}
+    \item \textbf{Table Detection (TD):} Phát hiện vị trí các bảng trong trang tài liệu.
+    \item \textbf{Table Structure Recognition (TSR):} Nhận diện cấu trúc nội bộ của bảng (hàng, cột, ô gộp, tiêu đề).
+    \item \textbf{Functional Analysis (FA):} Phân tích vai trò chức năng của các thành phần trong bảng.
+\end{itemize}
+ 
+Nghiên cứu này tập trung vào tác vụ \textbf{TSR}, sử dụng tập con Table Structure Recognition của PubTables-1M.
+ 
+\subsubsection{Thống kê tập dữ liệu}
+ 
+\begin{table}[H]
+\centering
+\caption{Thống kê tập dữ liệu PubTables-1M (phần Table Structure Recognition)}
+\label{tab:pubtables}
+\begin{tabular}{lc}
+\hline
+\textbf{Thuộc tính} & \textbf{Giá trị} \\
+\hline
+Tổng số ảnh bảng & 947.642 \\
+Tập huấn luyện (Train) & 758.849 \\
+Tập kiểm định (Validation) & 94.959 \\
+Tập kiểm tra (Test) & 93.834 \\
+Định dạng annotation & XML (PASCAL VOC) \\
+Nguồn dữ liệu & PubMed Central Open Access (PMCOA) \\
+Lĩnh vực & Y sinh học, khoa học tự nhiên \\
+\hline
+\end{tabular}
+\end{table}
+ 
+\subsubsection{Cấu trúc annotation}
+ 
+Mỗi ảnh bảng trong PubTables-1M đi kèm với một file XML annotation theo định dạng PASCAL VOC, chứa thông tin bounding box của các thành phần cấu trúc. Sáu loại thành phần được gán nhãn bao gồm:
+ 
+\begin{itemize}
+    \item \textbf{Table:} Bounding box bao quanh toàn bộ bảng.
+    \item \textbf{Table Row / Table Column:} Bounding box cho từng hàng và từng cột.
+    \item \textbf{Table Column Header:} Vùng tiêu đề cột (thường ở phía trên cùng).
+    \item \textbf{Table Projected Row Header:} Hàng tiêu đề chiếu xuống các hàng dữ liệu (đặc trưng của bảng khoa học).
+    \item \textbf{Table Spanning Cell:} Ô gộp trải qua nhiều hàng hoặc cột (colspan/rowspan).
+\end{itemize}
+ 
+Ngoài file XML, mỗi mẫu còn đi kèm với ảnh bảng đã được cắt sẵn (định dạng PNG) và bounding box của tất cả các từ trong ảnh.
+ 
+Trong nghiên cứu này, 30.000 mẫu được lựa chọn từ tập huấn luyện của PubTables - 1M Structure để xây dựng tập dữ liệu segmentation. Từ các bounding box trong XML, năm mặt nạ nhị phân được tạo ra tương ứng với 5 thành phần cấu trúc bảng (row boundary, column boundary, column header, row header, spanning cell). Chi tiết quy trình xây dựng dataset, sinh mask và xử lý annotation được trình bày trong Chương~\ref{chap:c3}.
+ 
+% ───────────────────────────────────────────────────────────
+\subsection{PubTabNet (IBM Research)}
+% ───────────────────────────────────────────────────────────
+ 
+\subsubsection{Tổng quan}
+ 
+PubTabNet~\cite{zhong2020pubtabnet} là tập dữ liệu được phát triển bởi IBM Research Australia, được công bố tại ECCV 2020. Tương tự PubTables-1M, PubTabNet cũng được thu thập từ kho lưu trữ \textit{PubMed Central Open Access Subset} (PMCOA), tuy nhiên hai dataset được tạo ra một cách độc lập với phương pháp annotation khác nhau.
+ 
+\textbf{Đặc trưng nổi bật của PubTabNet:}
+\begin{itemize}
+    \item Quy mô lớn với khoảng 568.000 ảnh bảng.
+    \item Annotation dưới dạng \textbf{HTML} của bảng (thay vì bounding box), bao gồm cả cấu trúc và nội dung văn bản từng ô.
+    \item Phù hợp đặc biệt cho việc đánh giá quy trình trích xuất bảng end-to-end (từ ảnh sang dữ liệu có cấu trúc).
+    \item Được sử dụng rộng rãi làm benchmark cho các nghiên cứu và cuộc thi liên quan đến phân tích tài liệu khoa học, bao gồm ICDAR 2021 Competition on Scientific Literature Parsing.
+\end{itemize}
+ 
+\subsubsection{Thống kê tập dữ liệu}
+ 
+\begin{table}[H]
+\centering
+\caption{Thống kê tập dữ liệu PubTabNet}
+\label{tab:pubtabnet}
+\begin{tabular}{lc}
+\hline
+\textbf{Thuộc tính} & \textbf{Giá trị} \\
+\hline
+Tổng số ảnh bảng & $\sim$568.000 \\
+Định dạng annotation & HTML (cấu trúc + nội dung) \\
+Nguồn dữ liệu & PubMed Central Open Access Subset \\
+Lĩnh vực & Y sinh học, khoa học tự nhiên \\
+Benchmark chính thức & ICDAR 2021 SLP Competition \\
+\hline
+\end{tabular}
+\end{table}
+ 
+\subsubsection{Vai trò trong nghiên cứu}
+ 
+PubTabNet được sử dụng như \textbf{tập đánh giá độc lập} trong nghiên cứu này, nhằm so sánh hiệu năng quy trình đề xuất với các phương pháp liên quan (OpenCV rule-based, img2table, Tesseract, Table Transformer, Docling) trên cùng một tập kiểm thử khách quan. Cụ thể, 200 ảnh bảng được lựa chọn ngẫu nhiên từ PubTabNet để thực hiện đánh giá Cell-level Accuracy (chi tiết trong Chương~\ref{chap:experiment}).
+ 
+% ───────────────────────────────────────────────────────────
+\subsection{Lý do lựa chọn hai tập dữ liệu}
+% ───────────────────────────────────────────────────────────
+ 
+Việc kết hợp hai dataset PubTables-1M (huấn luyện) và PubTabNet (đánh giá) trong nghiên cứu này được lựa chọn dựa trên các tiêu chí sau:
+ 
+\begin{enumerate}
+    \item \textbf{PubTables-1M phù hợp cho training segmentation} do annotation chi tiết dưới dạng bounding box cho \textit{tất cả} các thành phần cấu trúc (bao gồm cả ô trống), cho phép sinh ra ground truth mask chính xác cho 5 lớp segmentation. Quy mô gần 760.000 mẫu trong tập huấn luyện cũng đủ lớn để huấn luyện các mô hình deep learning sâu mà không gặp vấn đề overfitting do thiếu dữ liệu.
+ 
+    \item \textbf{PubTabNet phù hợp cho evaluation end-to-end} do annotation dưới dạng HTML chứa đầy đủ cả cấu trúc và nội dung văn bản từng ô, cho phép đánh giá toàn bộ quy trình (phân đoạn kết hợp OCR và tái cấu trúc) qua chỉ số Cell-level Accuracy thay vì chỉ đánh giá chất lượng phân đoạn.
+ 
+    \item \textbf{Đánh giá khả năng tổng quát hóa:} Việc mô hình train trên PubTables-1M nhưng đánh giá trên PubTabNet cho phép kiểm chứng khả năng tổng quát hóa cross-dataset của phương pháp đề xuất.
+\end{enumerate}
+
+% ═══════════════════════════════════════════════════════════
+\section{Các phương pháp liên quan}
+% ═══════════════════════════════════════════════════════════
+
+\subsection{Phương pháp dựa trên luật (Rule-based)}
+
+Các phương pháp truyền thống trong bài toán nhận diện bảng thường dựa trên kỹ thuật phát hiện đường thẳng, điển hình như phép biến đổi Hough (Hough Transform) \cite{duda1972hough} hoặc các phép toán hình thái học (morphological operations) \cite{serra1983image}. Những phương pháp này hoạt động hiệu quả đối với các bảng có đường viền rõ ràng (bordered tables), nơi cấu trúc lưới được thể hiện rõ ràng thông qua các đường kẻ.
+
+Tuy nhiên, việc áp dụng các phương pháp dựa trên luật cho bảng không viền (borderless tables) còn gặp hạn chế, do sự thiếu hụt các đặc trưng hình học rõ ràng phục vụ cho quá trình xác định ranh giới hàng và cột \cite{kasar2013learning, shigarov2016configurable}.
+
+\subsection{Table Transformer (TATR)}
+
+Table Transformer (TATR) \cite{smock2022tabletransformer} là một mô hình dựa trên kiến trúc DETR, được đề xuất cho bài toán nhận diện cấu trúc bảng. Mô hình sử dụng backbone ResNet-50 để trích xuất đặc trưng hình ảnh, kết hợp với cơ chế Transformer nhằm mô hình hóa mối quan hệ giữa các thành phần trong bảng.
+
+Bài toán nhận diện cấu trúc được biểu diễn dưới dạng phát hiện đối tượng (object detection), trong đó mô hình trực tiếp dự đoán các bounding box tương ứng với các thành phần như hàng, cột và ô (cells). Cách tiếp cận này cho phép học end-to-end và loại bỏ các bước hậu xử lý phức tạp so với các phương pháp truyền thống.
+
+\subsection{Docling (IBM Research)}
+
+Docling \cite{docling2025} là một hệ thống xử lý tài liệu end-to-end do IBM Research phát triển, kết hợp phân tích bố cục tài liệu với nhận diện và tái cấu trúc bảng. Hệ thống sử dụng các mô hình học sâu để phân đoạn các thành phần như văn bản, hình ảnh và bảng, sau đó áp dụng các mô-đun chuyên biệt để trích xuất nội dung và chuyển đổi sang định dạng có cấu trúc.
+
+Cách tiếp cận end-to-end giúp cải thiện tính nhất quán của dữ liệu đầu ra, tuy nhiên đi kèm với chi phí tính toán cao và kiến trúc phức tạp.
+
+\subsection{Hướng tiếp cận dựa trên phân đoạn ảnh}
+
+Khác với các phương pháp dựa trên object detection, các hướng tiếp cận dựa trên phân đoạn ảnh xem bài toán trích xuất cấu trúc bảng như một bài toán dự đoán mặt nạ ở mức pixel. Cách tiếp cận này cho phép mô hình biểu diễn linh hoạt hơn các thành phần cấu trúc của bảng, đặc biệt trong các trường hợp có ô gộp hoặc đường biên phức tạp hay những bảng không có đường kẻ.
+
+Ngoài ra, biểu diễn dưới dạng mặt nạ cũng thuận lợi cho các bước hậu xử lý và tái cấu trúc bảng trong các hệ thống OCR hiện đại. Dựa trên hướng tiếp cận này, nghiên cứu đề xuất một quy trình phân đoạn ảnh cho bài toán trích xuất cấu trúc bảng, sẽ được trình bày chi tiết trong Chương 3.
+
+% ═══════════════════════════════════════════════════════════
+\section{Tổng kết chương}
+% ═══════════════════════════════════════════════════════════
+
+Chương này đã trình bày các nền tảng lý thuyết phục vụ cho nghiên cứu, bao gồm: (1) kiến trúc RAG và nhu cầu trích xuất bảng; (2) các thành phần cơ bản của CNN và kiến trúc U-Net với cơ chế skip connections; (3) kiến trúc EfficientNet-B4 với chiến lược Compound Scaling; (4) bài toán phân đoạn ngữ nghĩa và các hàm mất mát tương ứng; (5) tập dữ liệu sử dụng và tại sao lại lựa chọn tập dữ liệu đó (6) phân tích ưu, nhược điểm của các phương pháp liên quan.
+
+Dựa trên các cơ sở lý thuyết này, Chương 3 trình bày chi tiết kiến trúc mô hình đề xuất dựa trên EfficientNet-B4 U-Net, cùng với quy trình trích xuất cấu trúc bảng được xây dựng trong nghiên cứu.

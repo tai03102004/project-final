@@ -1,15 +1,12 @@
-owner: calkit
-name: example-basic
-title: Basic Calkit example
-description: A basic Calkit example project.
-git_repo_url: https://github.com/calkit/example-basic
+owner: tai03102004
+name: project-final
+title: project-final
+description: ''
+git_repo_url: https://github.com/tai03102004/project-final
 
 dependencies:
   - docker
   - uv
-
-questions:
-  - Can we make reproducibility simple?
 
 environments:
   py:
@@ -48,6 +45,15 @@ pipeline:
       outputs:
         - paper/paper.pdf
 
+    build-graduation-thesis-v1:
+      kind: latex
+      target_path: graduation-thesis-v1/thesis.tex
+      environment: tex
+      inputs:
+        - graduation-thesis-v1/cover.tex
+        - graduation-thesis-v1/figures
+        - graduation-thesis-v1/references.bib
+        - graduation-thesis-v1/chapters
 datasets:
   - path: data/raw/data.csv
     title: Raw data
@@ -66,5 +72,14 @@ publications:
     description: This is the paper.
     stage: build-paper
 
+  - path: graduation-thesis-v1/thesis.pdf
+    title: Tiêu đề khoá luận
+    description:
+    kind: journal-article
+    stage: build-graduation-thesis-v1
 showcase:
   - publication: paper/paper.pdf
+derived_from:
+  project: calkit/example-basic
+  git_repo_url: https://github.com/calkit/example-basic
+  git_rev: a1755e10f2e911f741db08b9b1ec50b42baf0732

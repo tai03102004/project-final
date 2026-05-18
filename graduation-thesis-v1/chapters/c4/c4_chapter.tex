@@ -1,0 +1,278 @@
+\chapter{Thực nghiệm và Đánh giá}
+\label{chap:experiment}
+
+Chương này trình bày thiết lập thực nghiệm, kết quả huấn luyện mô hình phân đoạn, đánh giá định lượng của quy trình đề xuất và so sánh với các phương pháp hiện có. Thực nghiệm tập trung trả lời ba câu hỏi chính: (1) mô hình phân đoạn đạt chất lượng như thế nào trên từng thành phần cấu trúc bảng; (2) quy trình đề xuất có lợi thế gì so với các công cụ hiện đại về độ chính xác và tốc độ; và (3) những hạn chế nào cần được cải thiện trong tương lai.
+
+% ═══════════════════════════════════════════════════════════
+\section{Thiết lập thực nghiệm}
+% ═══════════════════════════════════════════════════════════
+
+\subsection{Môi trường phần cứng và phần mềm}
+
+Quá trình huấn luyện được thực hiện trên nền tảng Kaggle với GPU 
+NVIDIA Tesla P100 (16 GB VRAM), RAM 16 GB, hệ điều hành Ubuntu 22.04. 
+Framework sử dụng là PyTorch 2.4 với CUDA 12.1, kết hợp các thư viện 
+timm 1.0, OpenCV 4.10 và PaddleOCR 3.5. Dữ liệu huấn luyện được sinh 
+trên Google Colab với GPU NVIDIA Tesla T4, sử dụng HuggingFace Datasets 
+ở chế độ streaming để xử lý tập dữ liệu lớn.
+
+\subsection{Siêu tham số huấn luyện}
+
+\begin{table}[H]
+\centering
+\caption{Siêu tham số sử dụng trong quá trình huấn luyện}
+\label{tab:hyperparams}
+\small
+\begin{tabularx}{\textwidth}{lX}
+\hline
+\textbf{Siêu tham số} & \textbf{Giá trị} \\
+\hline
+Kích thước đầu vào & $384 \times 384$ pixel \\
+Batch size & 8 \\
+Optimizer & AdamW ($lr = 2 \times 10^{-4}$, weight decay $= 10^{-4}$) \\
+Scheduler & CosineAnnealingWarmRestarts ($T_0=20$, $T_{mult}=1$) \\
+Hệ số Loss (Focal/Dice/Boundary) & 0.4 / 0.4 / 0.2 \\
+Channel weights & [2.0, 4.0, 1.0, 2.0, 2.0] \\
+Dropout (bottleneck) & 0.3 \\
+Gradient clip norm & 1.0 \\
+Early stopping patience & 15 epochs \\
+\hline
+\end{tabularx}
+\end{table}
+
+% ═══════════════════════════════════════════════════════════
+\section{Kết quả huấn luyện mô hình phân đoạn}
+\label{sec:training-results}
+% ═══════════════════════════════════════════════════════════
+
+Mô hình EfficientNet-B4 U-Net được huấn luyện trong 100 epoch trên tập dữ liệu 30.000 mẫu (27.000 train / 3.000 val) với kích thước đầu vào $384 \times 384$. Cấu hình chi tiết được trình bày trong Bảng~\ref{tab:hyperparams}. Lý do lựa chọn kiến trúc và các siêu tham số đã được thảo luận trong Chương~\ref{chap:c3}.
+
+Mô hình đạt mIoU tốt nhất \textbf{0.7964} tại epoch 97 trên tập validation, với train loss = 0.2004 và validation loss = 0.2178, cho thấy mô hình hội tụ tốt mà không bị overfitting.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\textwidth]{figures/efficientNet-B4.png}
+    \caption{Kết quả huấn luyện EfficientNet-B4 U-Net qua 100 epoch:
+             (a) Train/Validation Loss; (b) Validation mIoU theo epoch;
+             (c) IoU từng thành phần cấu trúc bảng.}
+    \label{fig:effb4_results}
+\end{figure}
+
+\subsection{Phân tích mIoU theo từng thành phần}
+
+\begin{table}[H]
+\centering
+\caption{IoU theo từng thành phần tại epoch 97 (best model)}
+\label{tab:per_channel_iou}
+\begin{tabular}{lcc}
+\hline
+\textbf{Thành phần} & \textbf{IoU} & \textbf{Nhận xét} \\
+\hline
+Row Boundary    & 0.780 & Tốt \\
+Column Boundary & 0.800 & Tốt, cải thiện nhờ tăng channel weight \\
+Column Header   & 0.911 & Rất tốt, vùng tiêu đề dễ nhận diện \\
+Row Header      & 0.801 & Tốt \\
+Spanning Cell   & 0.690 & Trung bình, ô gộp đa dạng khó học \\
+\hline
+\textbf{mIoU}   & \textbf{0.7964} & -- \\
+\hline
+\end{tabular}
+\end{table}
+
+\textbf{Nhận xét:} Column Header đạt IoU cao nhất do vùng tiêu đề thường có đặc trưng định dạng rõ ràng và vị trí tương đối ổn định trong bảng. Trong khi đó, Spanning Cell là thành phần khó dự đoán nhất do sự đa dạng về kích thước và hình dạng của các ô gộp. Kết quả này cho thấy mô hình có khả năng học tốt các thành phần cấu trúc chính của bảng, đồng thời vẫn còn khoảng trống nghiên cứu đối với các trường hợp bảng phức tạp.
+
+\subsection{Phân tích kết quả huấn luyện}
+
+Hình~\ref{fig:effb4_results}(a) mô tả diễn biến Train Loss và Validation Loss qua 100 epoch. Cả hai đường loss đều giảm đồng pha và duy trì khoảng cách nhỏ (gap = 0.0211 tại epoch 100), cho thấy mô hình hội tụ tốt mà không bị overfitting đáng kể. Các kỹ thuật regularization gồm Dropout2D ($p=0.3$) tại bottleneck, weight decay ($10^{-4}$) và data augmentation góp phần cải thiện khả năng tổng quát hóa.
+
+Trong giai đoạn đầu (epoch 1--30), Validation Loss xuất hiện một số đỉnh tăng đột ngột. Nguyên nhân đến từ thành phần Boundary Loss — hàm loss này tập trung phạt nặng tại các pixel ranh giới, vốn chiếm tỉ lệ nhỏ trong ảnh nhưng có độ khó cao. Khi mô hình chưa ổn định ở giai đoạn đầu, sai số tại các vùng biên bị khuếch đại mạnh, đặc biệt với các batch chứa bảng có nhiều đường phân cách phức tạp. Sau epoch 30, khi mô hình đã học được các đặc trưng cơ bản, Validation Loss ổn định dần trong khoảng 0.22--0.30 và mIoU tăng đều qua các chu kỳ Cosine Annealing, đạt đỉnh \textbf{0.7964} tại epoch 97.
+
+% ═══════════════════════════════════════════════════════════
+\section{Đánh giá quy trình trích xuất nội dung}
+% ═══════════════════════════════════════════════════════════
+
+\subsection{Độ đo đánh giá}
+
+Ngoài mIoU cho bài toán phân đoạn, Cell-level Accuracy được sử dụng để đánh giá chất lượng trích xuất nội dung văn bản từ bảng:
+
+\begin{equation}
+\text{Cell Accuracy} = \frac{\text{Số ô có nội dung khớp với Ground Truth}}
+{\text{Tổng số ô trong Ground Truth}} \times 100\%
+\end{equation}
+
+Hai chuỗi văn bản được coi là ``khớp'' nếu sau khi chuẩn hóa (loại bỏ khoảng trắng thừa, chuyển về chữ thường) chúng giống nhau hoàn toàn hoặc có độ tương tự Levenshtein lớn hơn 80\%. Ví dụ, với ô có nội dung chuẩn là \verb|"Nonapathy"|: chuỗi \verb|"nonapathy"| được chấp nhận sau chuẩn hóa chữ thường, \verb|"Noapathy"| vẫn được chấp nhận do chỉ thiếu một ký tự, trong khi \verb|"Not applicable"| bị từ chối do quá khác biệt về nội dung. Cách tính này phản ánh thực tế hơn so với so khớp tuyệt đối, đặc biệt trong bối cảnh OCR có sai số nhỏ.
+
+% ─────────────────────────────────────────────
+
+\subsection{Kết quả và phân tích}
+
+Trên tập 200 ảnh PubTabNet, quy trình đạt Cell Accuracy = \textbf{80.48\%}, trong đó 100 mẫu (50\%) đạt trên 90\% và 27 mẫu (13.5\%) dưới 50\%. Các trường hợp lỗi nặng chủ yếu thuộc nhóm bảng có cấu trúc phức tạp, bảng có nền màu hoặc các ô chứa ký hiệu toán học mà OCR chưa nhận diện tốt. Hình~\ref{fig:errors} minh hoạ một số lỗi điển hình.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\linewidth,height=0.5\textheight,
+    keepaspectratio]{figures/constrain.png}
+    \caption{Ví dụ lỗi trích xuất bảng: thiếu ký tự đặc biệt 
+    (như $\pm$) và lỗi nhận dạng từ vựng tiếng Anh do OCR.}
+    \label{fig:errors}
+\end{figure}
+
+% ═══════════════════════════════════════════════════════════
+\section{So sánh với các phương pháp liên quan}
+% ═══════════════════════════════════════════════════════════
+
+\subsection{Các phương pháp đối sánh}
+\label{subsec:matching_methods}
+
+Để đánh giá toàn diện, quy trình đề xuất được so sánh với 5 phương pháp trên cùng tập 200 ảnh PubTabNet:
+
+\begin{enumerate}
+    \item \textbf{OpenCV Rule-based:} Phân tích khoảng trắng cho bảng 
+    không viền và phép toán hình thái học cho bảng có viền, kết hợp 
+    Tesseract để nhận dạng văn bản từng ô.
+    
+    \item \textbf{img2table:} Thư viện Python trích xuất bảng sử dụng 
+    EasyOCR làm backend, hỗ trợ cả bảng có viền và không viền.
+    
+    \item \textbf{Tesseract OCR (Raw):} Nhận dạng văn bản toàn ảnh bằng Tesseract (PSM 6), sau đó gom nhóm từ thành hàng dựa trên tọa độ để tạo lưới bảng.
+    
+    \item \textbf{Table Transformer (TATR):} Mô hình DETR của Microsoft gồm hai giai đoạn phát hiện vùng bảng và nhận diện cấu trúc, kết hợp Tesseract OCR từng ô.
+    
+    \item \textbf{Docling (IBM):} Hệ thống xử lý tài liệu end-to-end, tích hợp phân tích bố cục và nhận dạng cấu trúc bảng.
+\end{enumerate}
+    
+\begin{table}[H]
+    \centering
+    \caption{So sánh hiệu năng các phương pháp trích xuất bảng trên 
+    tập thử nghiệm 200 ảnh PubTabNet~\cite{zhong2020pubtabnet}.}
+    \label{tab:comparison}
+    \renewcommand{\arraystretch}{1.3}
+    \begin{tabularx}{\textwidth}{
+        >{\raggedright\arraybackslash}X 
+        >{\centering\arraybackslash}m{2cm} 
+        >{\centering\arraybackslash}m{2cm}
+        >{\centering\arraybackslash}m{2cm}
+        >{\centering\arraybackslash}m{2cm}
+    }
+    \toprule
+    \textbf{Phương pháp} & \textbf{Cell Acc. (\%)} & 
+    \textbf{Files $>$90\%} & \textbf{Files $<$50\%} & 
+    \textbf{Thời gian (s)} \\
+    \midrule
+    OpenCV Rule-based        & 0.50  & 0   & 200  & --   \\
+    img2table + EasyOCR      & 0.00  & 0   & 200  & 0.97 \\
+    Tesseract OCR (Raw)      & 6.11  & 0   & 200  & 0.48 \\
+    Table Transformer        & 10.56 & 0   & 200  & 3.57 \\
+    Docling (IBM)            & 67.50 & 53  & 46   & 8.74 \\
+    \textbf{Đề xuất (U-Net)} & \textbf{80.48} & \textbf{100} & 
+    \textbf{27} & 12.46 \\
+    \bottomrule
+    \end{tabularx}
+    \vspace{0.3cm}
+    \footnotesize
+    \textbf{Ghi chú:} Cell Accuracy được tính bằng fuzzy matching 
+    trên nội dung đã chuẩn hóa.
+\end{table}
+
+\subsection{Phân tích so sánh chi tiết}
+
+\subsection{Phân tích so sánh}
+
+Các phương pháp rule-based (OpenCV, img2table) thất bại hoàn toàn trên bảng không viền do phụ thuộc vào đường kẻ vật lý. Phương pháp đề xuất không có giới hạn này vì mô hình học được đặc trưng ngữ nghĩa của ranh giới từ dữ liệu.
+
+Table Transformer chỉ đạt 10.56\% do xử lý bài toán như object detection — khi bounding box dự đoán sai kích thước hoặc bỏ sót ô, chất lượng OCR toàn bộ bị ảnh hưởng theo. Phương pháp đề xuất sinh mặt nạ phân đoạn cho toàn bộ lưới nên ổn định hơn trong trường hợp này.
+
+So với Docling, quy trình đề xuất đạt Cell Accuracy cao hơn (80.48\% so với 67.50\%) và số mẫu đạt trên 90\% gấp gần hai lần (100 so với 53 mẫu). Tuy nhiên, Docling vẫn có lợi thế về tốc độ (8.74 s/ảnh so với 12.46 s/ảnh) do được tối ưu hóa ở mức hệ thống. Đây là điểm cần cải thiện trong tương lai thông qua quantization và song song hóa OCR.
+
+
+% ═══════════════════════════════════════════════════════════
+\section{Phân tích lỗi và hướng cải thiện}
+\label{sec:error_analysis}
+% ═══════════════════════════════════════════════════════════
+
+Dựa trên kết quả thực nghiệm, các lỗi chính của quy trình được tổng 
+hợp trong bảng sau, kèm theo nguyên nhân và hướng cải thiện tương ứng:
+
+\begin{table}[H]
+    \centering
+    \caption{Phân tích lỗi phổ biến và hướng cải thiện}
+    \label{tab:error_analysis}
+    \small
+    \renewcommand{\arraystretch}{1.15}
+    \begin{tabularx}{\linewidth}{
+        @{}
+        >{\raggedright\arraybackslash}X
+        >{\raggedright\arraybackslash}X
+        >{\raggedright\arraybackslash}X
+        @{}
+    }
+    \toprule
+    \textbf{Loại lỗi} & \textbf{Nguyên nhân} & \textbf{Hướng cải thiện} \\
+    \midrule
+
+    Hàng bị gộp nhầm ở bảng dài ($>$30 hàng)
+    & Row mask khó phân biệt nhiều dải phân cách gần nhau khi không có 
+    đường kẻ vật lý
+    & Bổ sung dữ liệu huấn luyện bảng nhiều hàng; điều chỉnh 
+    ngưỡng nhị phân hóa linh hoạt \\
+
+    \midrule
+
+    Nhiễu mask tại bảng có nền màu (khác màu trắng đen)
+    & Tập huấn luyện chủ yếu bảng nền trắng, mô hình chưa thích 
+    nghi với bảng sọc màu xen kẽ
+    & Tăng cường dữ liệu với các phép biến đổi màu nền; bổ sung 
+    bảng có nền màu từ nhiều nguồn \\
+
+    \midrule
+
+    Span mask quá rộng hoặc quá hẹp
+    & Ô gộp đa dạng về kích thước và vị trí, tỉ lệ xuất hiện 
+    trong tập huấn luyện thấp
+    & Tăng trọng số kênh span trong hàm loss; bổ sung dữ liệu 
+    chứa spanning cell \\
+
+    \midrule
+
+    OCR sai ký hiệu toán học ($\pm$, \%, $10^3$)
+    & Mô hình OCR chưa được tối ưu cho ký hiệu khoa học; ô nhỏ 
+    làm mất chi tiết
+    & Fine-tune PaddleOCR trên dữ liệu bảng chuyên ngành; tăng 
+    độ phân giải ảnh đầu vào \\
+
+    \midrule
+
+    OCR kém trên ảnh chất lượng thấp
+    & Tiền xử lý chưa đủ mạnh với ảnh mờ hoặc nén JPEG nặng
+    & Áp dụng kỹ thuật siêu phân giải nhẹ trước bước OCR \\
+
+    \bottomrule
+    \end{tabularx}
+\end{table}
+
+% ═══════════════════════════════════════════════════════════
+\section{Thảo luận về tính phù hợp cho hệ thống RAG}
+% ═══════════════════════════════════════════════════════════
+
+Để đánh giá khả năng ứng dụng thực tế, quy trình đề xuất được tích hợp vào  hệ thống hỏi-đáp RAG hoàn chỉnh: ảnh bảng được đưa qua RagTable để thu văn bản Markdown, sau đó nhúng và lưu trữ trong ChromaDB. Người dùng đặt câu hỏi bằng ngôn ngữ tự nhiên, hệ thống truy xuất ngữ cảnh liên quan và sinh câu trả lời nhờ mô hình Qwen3-80B.
+
+Kết quả thử nghiệm trên bảng dữ liệu sinh học phân tử cho thấy hai điểm tích cực nổi bật. Thứ nhất, cấu trúc hàng/cột được bảo toàn trong đầu ra Markdown, giúp LLM xác định đúng ô dữ liệu khi trả lời các câu hỏi cụ thể. Thứ hai, LLM có khả năng tự khắc phục các lỗi OCR nhỏ nhờ kiến thức chuyên ngành — ví dụ, dù OCR nhầm một số ký tự có hình dạng tương tự, hệ thống vẫn trả lời chính xác khi được yêu cầu diễn giải theo ngữ cảnh khoa học.
+
+Ngoài ra, thiết kế OCR từng ô riêng lẻ giúp tránh hoàn toàn hiện tượng lệch cột — điểm yếu phổ biến của các phương pháp dựa trên object detection như Table Transformer (TATR)~\cite{smock2022tabletransformer,tabletransformer_github} 
+và Tesseract OCR~\cite{tesseract}.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth,height=0.5\textheight,
+    keepaspectratio]{figures/ragtab.png}
+    \caption{Ví dụ sử dụng RagTable trong quy trình RAG để truy xuất và suy luận từ dữ liệu bảng.}
+    \label{fig:ragtab_quytrinh}
+\end{figure}
+
+% ═══════════════════════════════════════════════════════════
+\section{ Tổng kết chương}
+% ═══════════════════════════════════════════════════════════
+
+Chương này trình bày kết quả thực nghiệm của quy trình đề xuất trên hai khía cạnh chính. Về phân đoạn cấu trúc, mô hình EfficientNet-B4 U-Net đạt mIoU = 0.7964, với Column Header có IoU cao nhất (0.911) và Spanning Cell thấp nhất (0.690). Về trích xuất nội dung, quy trình đạt Cell Accuracy = 80.48\% trên tập 200 ảnh PubTabNet, vượt trội so với Docling (67.50\%) và các phương pháp khác.
+
+Hạn chế chính còn lại là tốc độ xử lý (12.46 s/ảnh) và độ chính xác OCR với ký hiệu khoa học. Các hướng cải thiện tập trung vào ba điểm: nâng cao chất lượng OCR, tăng cường dữ liệu huấn luyện cho các bảng phức tạp, và tối ưu tốc độ suy luận hướng tới triển khai thực tế.

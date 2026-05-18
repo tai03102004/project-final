@@ -1,0 +1,68 @@
+\chapter{Đặt vấn đề}
+
+\section{Bối cảnh và lý do chọn đề tài}
+
+Hiện nay, các hệ thống trí tuệ nhân tạo (AI) đang đối mặt với thách thức lớn trong việc xử lý và hiểu các nguồn tài liệu không cấu trúc như PDF hoặc hình ảnh. Kiến trúc Retrieval-Augmented Generation (RAG) đã trở thành giải pháp chủ đạo, cho phép các mô hình ngôn ngữ lớn (LLM) truy xuất dữ liệu đặc thù để cung cấp câu trả lời có độ chính xác cao dựa trên thông tin tài liệu đó. Tuy nhiên, hiệu quả của hệ thống RAG phụ thuộc trực tiếp vào chất lượng của dữ liệu đầu vào.
+
+Một trong những rào cản kỹ thuật lớn nhất hiện nay là việc trích xuất dữ liệu dạng bảng. Bảng biểu là nơi chứa đựng những thông tin cốt lõi, số liệu so sánh và dữ liệu thống kê mang tính quyết định. Tuy nhiên, các phương pháp trích xuất dữ liệu truyền thống thường gặp khó khăn với các bảng có cấu trúc phức tạp như: bảng không có đường kẻ rõ ràng (borderless), các ô bị gộp (merged cells), hoặc cấu trúc tiêu đề đa cấp. Việc trích xuất sai lệch dẫn đến mất mát thông tin và hiện tượng hallucination, làm suy giảm độ tin cậy của hệ thống RAG.
+
+Xuất phát từ thực trạng đó, chúng tôi tập trung giải quyết bài toán trích xuất dữ liệu bảng biểu từ tài liệu PDF bằng các mô hình học sâu nhằm nâng cao độ chính xác trong việc nhận dạng và tái cấu trúc bảng. Giải pháp đề xuất hướng đến việc cải thiện chất lượng dữ liệu đầu vào cho các hệ thống trí tuệ nhân tạo, đặc biệt là các hệ thống RAG.
+
+\section{Mô tả bài toán}
+
+\subsection{Phát biểu bài toán}
+Bài toán tập trung vào việc chuyển đổi hình ảnh chứa bảng biểu từ các tài liệu không cấu trúc thành các định dạng có cấu trúc (Markdown). Mục tiêu cốt lõi là bảo toàn nguyên vẹn giá trị thông tin và mối quan hệ ngữ nghĩa giữa các thực thể dữ liệu trong bảng, ngay cả với các cấu trúc phức tạp.
+
+\begin{itemize}
+    \item \textbf{Đầu vào (Input):} Hình ảnh chứa bảng biểu ($I$) được cắt ra từ các tài liệu khoa học hoặc báo cáo tài chính. Hình ảnh có thể bao gồm các thách thức như: không có đường kẻ (borderless), mật độ chữ dày đặc, chất lượng bản quét thấp hoặc có các ô gộp (span-cell).
+    \begin{figure}[h]
+    \centering
+    \includegraphics[width=1\linewidth]{figures/input}
+    \caption{Ví dụ hình ảnh bảng biểu đầu vào}
+    \label{fig:input_table}
+\end{figure}
+
+    \item \textbf{Đầu ra (Output):} Dữ liệu cấu trúc hóa dạng Markdown chứa nội dung văn bản của từng ô cùng với thông tin vị trí (hàng, cột) và thuộc tính ô (ô thường hoặc ô gộp - rowspan/colspan).
+\end{itemize}
+
+\subsection{Phạm vi và giả định}
+\begin{itemize}
+    \item \textbf{Phạm vi:} Nghiên cứu tập trung vào các bảng biểu trong tập dữ liệu chuẩn PubTabNet và PubTables-1M, bao gồm nhiều loại bảng khác nhau như: bảng không viền (borderless), bảng có viền (full-border), bảng có ô gộp (span cell) và bảng có nhiều dòng tiêu đề chồng chéo.
+    \item \textbf{Giả định:} Hình ảnh đầu vào đã được cắt chứa đúng vùng bảng biểu cần xử lý. Ngôn ngữ chính được hỗ trợ trong nghiên cứu này là tiếng Anh.
+\end{itemize}
+
+\section{Mục tiêu và phạm vi nghiên cứu}
+
+\subsection{Mục tiêu nghiên cứu}
+\begin{enumerate}
+    \item Khảo sát và đánh giá hiệu năng của các phương pháp trích xuất bảng hiện có (Rule-based, Heuristic và Deep Learning).
+    \item Đề xuất và huấn luyện mô hình học sâu dựa trên kiến trúc U-Net để phân đoạn các thành phần cấu trúc của bảng (5 loại mặt nạ: hàng, cột, tiêu đề cột, tiêu đề hàng, ô gộp).
+    \item Xây dựng quy trình hoàn chỉnh để trích xuất bảng từ hình ảnh sang dữ liệu cấu trúc (Markdown), phục vụ cho các hệ thống truy xuất thông tin.
+\end{enumerate}
+
+\begin{itemize}
+    \item \textbf{Phạm vi:} Nghiên cứu tập trung vào các bảng biểu trong tập 
+    dữ liệu chuẩn PubTabNet và PubTables-1M, bao gồm các loại bảng phổ biến 
+    trong tài liệu khoa học.
+\end{itemize}
+
+\section{Cấu trúc của khóa luận}
+
+Khóa luận được chia thành 4 chương chính bao gồm:
+\begin{itemize}
+    \item \textbf{Chương 1: Mở đầu} -- Trình bày bối cảnh, lý do chọn đề tài, 
+    mục tiêu và phạm vi nghiên cứu.
+    
+    \item \textbf{Chương 2: Cơ sở lý thuyết} -- Giới thiệu các phương pháp 
+    trích xuất cấu trúc bảng, các mô hình học sâu, kỹ thuật phân đoạn ảnh 
+    và các bộ dữ liệu phổ biến.
+    
+    \item \textbf{Chương 3: Phương pháp đề xuất và kết quả} -- Trình bày quy trình 
+    trích xuất bảng từ ảnh, chi tiết về kiến trúc U-Net với encoder 
+    EfficientNet-B4, quy trình tạo dữ liệu, kỹ thuật hậu xử lý và OCR.
+    
+    \item \textbf{Chương 4: Thực nghiệm, đánh giá và kết luận} -- Mô tả 
+    cấu hình thí nghiệm, kết quả định lượng, so sánh với các công cụ 
+    hiện có, phân tích lỗi, đồng thời tổng kết các kết quả đạt được 
+    và đề xuất hướng phát triển trong tương lai.
+\end{itemize}

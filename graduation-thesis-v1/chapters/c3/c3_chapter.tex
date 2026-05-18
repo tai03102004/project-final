@@ -1,0 +1,582 @@
+\chapter{Phương pháp đề xuất và kết quả}
+\label{chap:c3}
+
+Chương này trình bày chi tiết quy trình trích xuất cấu trúc bảng biểu được đề xuất trong nghiên cứu. 
+Khác với các phương pháp dựa trên object detection hoặc rule-based truyền thống, nghiên cứu tiếp cận bài toán như một bài toán phân đoạn ảnh đa nhãn (multi-label image segmentation). 
+Thay vì dự đoán các bounding box rời rạc, mô hình học cách sinh các mặt nạ nhị phân (binary masks) liên tục cho từng thành phần cấu trúc của bảng.
+
+Cách tiếp cận này mang lại một số ưu điểm:
+\begin{itemize}
+    \item Cho phép xác định ranh giới ở mức pixel thay vì bị giới hạn bởi hình chữ nhật của bounding box.
+    \item Hỗ trợ biểu diễn các ô gộp (merged cells) thông qua các vùng mặt nạ liên thông.
+    \item Thuận lợi cho việc tích hợp với các bước hậu xử lý nhằm tái cấu trúc bảng và trích xuất nội dung bằng OCR.
+\end{itemize}
+
+Để hiện thực hóa hướng tiếp cận trên, chúng tôi xây dựng một quy trình gồm 
+nhiều giai đoạn xử lý. Hệ thống được phát triển bằng Python, sử dụng 
+PyTorch cho bài toán phân đoạn và PaddleOCR cho giai đoạn nhận dạng ký tự 
+quang học (OCR).
+
+Mã nguồn và hướng dẫn cài đặt chi tiết của hệ thống được công bố tại GitHub:
+\url{https://github.com/tai03102004/rag-table}
+
+Thư viện Python \texttt{ragtab} cũng được phát hành trên PyPI:
+\url{https://pypi.org/project/ragtab/}
+
+Kiến trúc tổng thể của hệ thống sẽ được trình bày trong phần tiếp theo.
+
+% ═══════════════════════════════════════════════════════════
+\section{Kiến trúc tổng thể của hệ thống}
+% ═══════════════════════════════════════════════════════════
+
+Nghiên cứu được thực hiện qua hai giai đoạn phát triển mô hình chính, trước khi tiến hành hậu xử lý và tích hợp vào hệ thống RAG:
+ 
+\begin{enumerate}
+    \item \textbf{Giai đoạn 1 -- UNet Baseline (10.000 mẫu):}
+    Mô hình UNet vanilla được huấn luyện từ đầu trên 10.000 mẫu với kích thước đầu vào $256 \times 256$, sử dụng hàm mất mát DiceBCELoss với trọng số đều giữa các kênh.
+    Huấn luyện kết thúc tại epoch 52 do cơ chế early stopping, đạt mIoU tốt nhất là \textbf{0.7189} tại epoch 42.
+    Phân tích kết quả cho thấy hai hạn chế chính:
+    (1) Col IoU chỉ đạt $\sim$0.55 do encoder đơn giản không học được ranh giới cột mỏng;
+    (2) mIoU plateau từ epoch 38 và không cải thiện dù tiếp tục huấn luyện.
+
+    \begin{figure}[H]
+        \centering
+        \includegraphics[width=\textwidth]{figures/unet_baseline_results.png}
+        \caption{Kết quả huấn luyện Unet qua 60 epoch:
+                 (a) Train/Validation Loss;
+                 (b) Validation mIoU theo epoch;
+                 (c) IoU từng thành phần cấu trúc bảng.}
+       \label{fig:unet_baseline_results}
+    \end{figure}
+ 
+    \item \textbf{Giai đoạn 2 -- EfficientNet-B4 U-Net (30.000 mẫu, đề xuất):}
+    Để khắc phục các hạn chế của UNet baseline, nghiên cứu đề xuất mô hình EfficientNet-B4 U-Net với encoder pretrained và chiến lược huấn luyện  được tối ưu cho bài toán phân đoạn cấu trúc bảng. Đồng thời, tập dữ liệu huấn luyện được mở rộng lên 30.000 mẫu và độ phân giải đầu vào được tăng lên $384 \times 384$ nhằm cải thiện khả năng nhận diện các thành phần có kích thước nhỏ như đường phân cách cột và spanning cell.
+    
+    Sau 100 epoch huấn luyện, mô hình đạt mIoU tốt nhất là \textbf{0.7964} tại epoch 97, cải thiện đáng kể so với baseline. Chi tiết kiến trúc, hàm loss và chiến lược huấn luyện sẽ được trình bày ở những phần sau và kết quả sẽ được nói cụ thể trong Mục~\ref{sec:training-results}.
+ 
+    \item \textbf{Giai đoạn 3 -- Hậu xử lý:}
+    Các mặt nạ dự đoán được nhị phân hóa bằng ngưỡng 0.5. Từ row mask và col mask, áp dụng phép chiếu (projection profile) kết hợp morphological operations để phát hiện các đường phân cách hàng và cột. Span mask được dùng để gán nhãn ô gộp, từ đó tái cấu trúc lưới ô bảng.
+ 
+    \item \textbf{Giai đoạn 4 -- Trích xuất nội dung:}
+    Các ô bảng được cắt từ ảnh gốc, tiền xử lý (nâng độ phân giải, cân bằng sáng) và đưa vào PaddleOCR để nhận dạng văn bản.
+    Kết quả được chuyển đổi sang định dạng Markdown có cấu trúc, sẵn sàng cho hệ thống RAG.
+\end{enumerate}
+ 
+\textbf{Lưu ý:} Trong các phần tiếp theo, nghiên cứu tập trung phân tích mô hình EfficientNet-B4 U-Net được đề xuất, bao gồm kiến trúc, chiến lược huấn luyện và kết quả thực nghiệm.
+ 
+% ═══════════════════════════════════════════════════════════
+\section{Xây dựng tập dữ liệu}
+\label{sec:dataset-construction}
+% ═══════════════════════════════════════════════════════════
+
+\subsection{Nguồn dữ liệu và quy mô}
+ 
+Tập dữ liệu được xây dựng từ PubTables-1M~\cite{smock2022pubtables}, một tập dữ liệu mã nguồn mở chứa hơn 900.000 ảnh bảng từ các bài báo khoa học trong kho lưu trữ PubMed Central.
+Dữ liệu được truy cập thông qua HuggingFace Datasets API theo phương thức streaming để tránh tải toàn bộ tập dữ liệu về máy.
+ 
+Trong giai đoạn thử nghiệm ban đầu, một tập con 10.000 mẫu được thu thập để huấn luyện UNet baseline. Sau khi đánh giá hạn chế của baseline (xem kết quả chi tiết tại~\ref{fig:unet_baseline_results} và Chương~\ref{chap:experiment}), tập dữ liệu được mở rộng lên \textbf{30.000 mẫu} cho mô hình EfficientNet-B4 nhằm tăng tính đa dạng và cải thiện khả năng tổng quát hóa.
+ 
+Các tiêu chí lọc dữ liệu được áp dụng nhằm đảm bảo chất lượng và tính nhất quán của tập huấn luyện:
+\begin{itemize}
+    \item Loại bỏ ảnh có kích thước nhỏ hơn $100$ pixel hoặc lớn hơn $3000$ pixel.
+    \item Loại bỏ bảng có dưới $2$ hoặc vượt quá $50$ hàng.
+    \item Loại bỏ bảng có dưới $2$ hoặc vượt quá $20$ cột.
+\end{itemize}
+ 
+Sau khi lọc, tập dữ liệu thu được bao gồm các bảng với cấu trúc đa dạng: có tiêu đề cột (Column Header) xuất hiện trong khoảng 92\% mẫu, và ô gộp (Spanning Cell) xuất hiện trong khoảng 41\% mẫu, phản ánh tính phức tạp thực tế của bảng biểu trong tài liệu khoa học.
+
+\subsection{Quy trình tạo Ground Truth Mask}
+\label{sec:gt_mask}
+
+Từ file XML annotation của PubTables-1M, năm loại mask nhị phân được xây dựng cho mỗi mẫu nhằm biểu diễn các thành phần cấu trúc của bảng. Quy trình tạo mask được chia thành hai giai đoạn: sinh mask thô (trên Google Colab) và làm dày mask (trên Kaggle trước khi huấn luyện).
+
+\subsubsection{Giai đoạn 1: Sinh mask thô}
+
+Năm loại mask được tạo từ thông tin bounding box trong file XML annotation:
+
+\begin{itemize}
+    \item \textbf{Row Boundary Mask:} Với hai hàng liền kề được sắp xếp theo tọa độ $y$, vị trí đường phân cách được xác định:
+    \begin{itemize}
+        \item Trường hợp hai hàng không chồng lấn: trung điểm giữa cạnh dưới của hàng trên ($y_2^{(i)}$) và cạnh trên của hàng dưới ($y_1^{(i+1)}$).
+        \item Trường hợp hai hàng chồng lấn (overlap): trung điểm của tâm hai hàng.
+    \end{itemize}
+    Tại vị trí $y_{mid}$ này, một đường ngang \textbf{1 pixel} được vẽ trên toàn bộ chiều rộng của bảng để biểu diễn ranh giới giữa hai hàng. Sau đó, phép giãn nở (dilation) với kernel $(1 \times 3)$ được áp dụng nhằm làm dày nhẹ đường biên, giúp giảm hiện tượng đứt đoạn và tăng tính ổn định của mask trong quá trình huấn luyện. Ví dụ minh hoạ cho trường hợp hai hàng chồng lấn và không chồng lấn được trình bày trong Hình~\ref{fig:row}.
+    
+    \begin{figure}[htbp]
+        \centering
+        \includegraphics[width=\linewidth]{figures/row.png}
+        \caption{Ví dụ minh hoạ trường hợp hai hàng không chồng lấn và hai hàng chồng lấn khi xác định row boundary}
+        \label{fig:row}
+    \end{figure}
+
+    \item \textbf{Column Boundary Mask:} Tương tự Row Boundary Mask nhưng được thực hiện theo phương dọc. Một đường dọc có độ dày 1 pixel được vẽ tại vị trí $x_{mid}$ giữa hai cột liền kề để biểu diễn ranh giới cột. Sau đó, phép giãn nở (dilation) với kernel $(3 \times 1)$ được áp dụng nhằm làm dày nhẹ đường biên và tăng tính ổn định của mask. Minh hoạ cho trường hợp xác định ranh giới cột được thực hiện tương tự như đối với ranh giới hàng.
+    
+    \item \textbf{Column Header Mask, Row Header Mask, Spanning Cell Mask:} Toàn bộ vùng bounding box tương ứng được tô giá trị 1, không qua phép biến đổi hình thái học nào.
+\end{itemize}
+
+Sau khi sinh, ảnh và tất cả 5 mask được resize trực tiếp về kích thước \textbf{$384 \times 384$} pixel: ảnh sử dụng nội suy Lanczos để bảo toàn chi tiết, mask sử dụng nội suy nearest neighbor để bảo toàn tính nhị phân.
+
+\subsubsection{Giai đoạn 2: Làm dày mask trước huấn luyện}
+\label{sec:mask_thickening}
+
+Phân tích phân bố pixel cho thấy mask Row và Column ban đầu vẫn quá mỏng ($\sim 1$--$2\%$ pixel dương), gây khó khăn cho mô hình trong việc học các ranh giới mảnh. Để cải thiện, một bước hậu xử lý được áp dụng để làm dày thêm hai loại mask này:
+
+\begin{itemize}
+    \item \textbf{Column Mask:} Mask ranh giới cột được làm dày theo phương ngang bằng phép giãn nở hình thái học với kernel $(1 \times 7)$, giúp mô hình dễ nhận biết ranh giới giữa các cột hơn.
+
+    \item \textbf{Row Mask:} Mask ranh giới hàng được làm dày theo phương dọc bằng phép giãn nở hình thái học với kernel $(3 \times 1)$ nhằm tăng khả năng học các đường biên mảnh.
+    
+    \item \textbf{Column Header, Row Header, Spanning Cell:} Các mask này được giữ nguyên do vùng biểu diễn từ bounding box ban đầu đã đủ lớn và rõ ràng.
+\end{itemize}
+
+\textbf{Lưu ý:} Tách thành hai giai đoạn cho phép thử nghiệm các kernel 
+khác nhau mà không cần sinh lại dataset; sau khi làm dày, tỉ lệ pixel 
+dương đạt ~3-5\%, cân bằng giữa khả năng học và độ chính xác vị trí.
+
+Trong quá trình huấn luyện, các mask đã làm dày được sử dụng trực tiếp ở kích thước $384 \times 384$ mà không cần resize thêm.
+
+\begin{figure}[htbp]
+    \centering
+    \includegraphics[width=\linewidth]{figures/5_masks.png}
+    \caption{Ví dụ ảnh bảng gốc và năm loại ground truth mask gồm: Row Boundary, Column Boundary, Column Header, Row Header và Spanning Cell sau bước tiền xử lý. Hai mask Row và Column được làm dày để tăng mật độ pixel dương trước khi huấn luyện.}
+    \label{fig:five_masks}
+\end{figure}
+
+\subsection{Tăng cường dữ liệu (Data Augmentation)}
+
+Để cải thiện khả năng tổng quát hóa của mô hình và giảm thiểu hiện tượng overfitting, bốn kỹ thuật tăng cường dữ liệu được áp dụng ngẫu nhiên trong quá trình huấn luyện, mỗi kỹ thuật với xác suất 50\%:
+
+\begin{itemize}
+    \item \textbf{Xoay ngẫu nhiên (Random Rotation):} Ảnh và các mask tương ứng được xoay đồng bộ với một góc $\theta \in [-3^\circ, +3^\circ]$ nhằm mô phỏng hiện tượng lệch góc trong ảnh scan tài liệu.
+
+    \item \textbf{Lật ngang (Horizontal Flip):} Ảnh và toàn bộ các mask được lật theo chiều ngang đồng bộ. Phép biến đổi này tăng tính đa dạng của dữ liệu mà vẫn bảo toàn tính hợp lệ về mặt cấu trúc bảng.
+
+    \item \textbf{Cắt và phóng to ngẫu nhiên (Random Crop \& Resize):} Một vùng ảnh được cắt ngẫu nhiên với kích thước trong khoảng $[0.8, 1.0]$ lần cạnh ngắn hơn của ảnh, sau đó resize về kích thước ban đầu. Phép biến đổi này giúp mô hình thích nghi tốt hơn với sự thay đổi về tỉ lệ và vị trí của bảng. Ảnh đầu vào sử dụng nội suy bilinear để giữ độ mượt, trong khi các mask sử dụng nearest neighbor để bảo toàn giá trị nhị phân và ranh giới của mask. 
+   
+    \item \textbf{Điều chỉnh độ sáng và tương phản (Brightness/Contrast Jitter):} Ảnh đầu vào được điều chỉnh ngẫu nhiên độ sáng và tương phản trong khoảng $[0.7, 1.3]$, mô phỏng các điều kiện chiếu sáng khác nhau của ảnh scan. Các mask không bị ảnh hưởng bởi phép biến đổi này.
+\end{itemize}
+
+\textbf{Lưu ý:} Các phép biến đổi hình học (xoay, lật, crop) được áp dụng đồng bộ cho cả ảnh gốc và 5 mask để đảm bảo tính tương ứng không gian. Các phép biến đổi màu sắc chỉ áp dụng cho ảnh gốc.
+\subsection{Chia tập train/validation}
+
+Tổng số 30.000 mẫu được chia theo tỉ lệ 90/10 sử dụng random seed cố định (seed = 42) để đảm bảo tính tái lặp:
+
+\begin{itemize}
+    \item \textbf{Tập huấn luyện (Train set):} 27.000 mẫu (90\%)
+    \item \textbf{Tập kiểm định (Validation set):} 3.000 mẫu (10\%)
+\end{itemize}
+
+% ═══════════════════════════════════════════════════════════
+\section{Kiến trúc mô hình EfficientNet-B4 U-Net}
+% ═══════════════════════════════════════════════════════════
+
+\subsection{Tổng quan kiến trúc}
+
+Mô hình được đề xuất là sự kết hợp giữa encoder EfficientNet-B4 đã được tiền huấn luyện trên ImageNet và một decoder theo kiểu U-Net với skip connections. Kiến trúc này kế thừa ưu điểm của cả hai:
+
+\begin{itemize}
+    \item \textbf{EfficientNet-B4 encoder:} Cung cấp biểu diễn đặc trưng phong phú nhờ pre-training trên 1.2 triệu ảnh ImageNet, giúp mô hình hội tụ nhanh hơn và tổng quát hóa tốt hơn so với training từ đầu.
+    \item \textbf{U-Net decoder với skip connections:} Cho phép khôi phục thông tin không gian chi tiết bị mất trong quá trình downsampling, đặc biệt quan trọng cho việc nhận diện các ranh giới mỏng.
+\end{itemize}
+
+\subsection{Encoder: EfficientNet-B4}
+
+Nghiên cứu này sử dụng \texttt{EfficientNet-B4} làm encoder cho mô hình phân đoạn, với trọng số được khởi tạo từ quá trình pre-training trên tập ImageNet (khoảng 1,2 triệu ảnh, 1000 lớp). Lý do lựa chọn B4 như sau:
+
+\begin{itemize}
+    \item \textbf{So với B0--B3:} B4 đạt độ chính xác cao hơn nhờ kiến trúc có depth và width lớn hơn, đồng thời thường sử dụng input resolution $380 \times 380$, giúp mô hình học được các đặc trưng chi tiết hơn, trong khi vẫn phù hợp với tài nguyên tính toán sẵn có (GPU P100 16GB hoặc T400).
+    \item \textbf{So với B5--B7:} B4 mang lại sự cân bằng tốt giữa độ chính xác và chi phí tính toán, đồng thời giảm nguy cơ overfitting khi làm việc với tập dữ liệu có quy mô khoảng 30.000 mẫu.
+    \item \textbf{Transfer learning:} Các đặc trưng cấp thấp (cạnh, đường thẳng, vùng đồng nhất) học được từ ImageNet có khả năng tổng quát tốt và hữu ích cho bài toán phân đoạn cấu trúc bảng, giúp mô hình hội tụ nhanh hơn so với việc huấn luyện từ đầu.
+\end{itemize}
+
+Khi sử dụng chế độ \texttt{features\_only=True} trong thư viện \texttt{timm}, mô hình EfficientNet-B4 xuất ra 5 cấp độ đặc trưng tương ứng với các mức giảm kích thước khác nhau (Bảng \ref{tab:encoder_features}). Các đặc trưng này được trích xuất từ mô hình EfficientNet-B4 \cite{tan2019efficientnet}, trong đó số kênh và hệ số giảm kích thước (stride) được xác định thông qua thuộc tính \texttt{feature\_info} trong cài đặt của mô hình trong thư viện \texttt{timm}.
+
+\begin{table}[h]
+\centering
+\caption{Các cấp độ đặc trưng của EfficientNet-B4 encoder}
+\label{tab:encoder_features}
+\begin{tabular}{ccccc}
+\hline
+\textbf{Cấp độ} & \textbf{Ký hiệu} & \textbf{Stride} & \textbf{Kích thước (384×384 input)} & \textbf{Số kênh} \\
+\hline
+0 & $s_0$ & 2× & 192 × 192 & 24 \\
+1 & $s_1$ & 4× & 96 × 96 & 32 \\
+2 & $s_2$ & 8× & 48 × 48 & 56 \\
+3 & $s_3$ & 16× & 24 × 24 & 160 \\
+4 & $s_4$ & 32× & 12 × 12 & 448 \\
+\hline
+\end{tabular}
+\end{table}
+
+Trọng số của encoder được khởi tạo từ mô hình pre-trained trên ImageNet và được huấn luyện với learning rate thấp hơn so với decoder (thường nhỏ hơn khoảng một bậc độ lớn). Chiến lược \textit{differential learning rate} được áp dụng nhằm bảo toàn các đặc trưng đã học trong khi vẫn cho phép mô hình thích nghi với bài toán mới.
+
+\subsection{Bottleneck}
+
+Sau encoder, đặc trưng $s_4$ (12$\times$12$\times$448) được đưa vào khối \textit{bottleneck} nhằm học các biểu diễn ở mức trừu tượng cao hơn trước khi chuyển sang decoder. Khối này đóng vai trò cầu nối giữa encoder và decoder, giúp tổng hợp thông tin ngữ cảnh toàn cục của ảnh đầu vào.
+
+\begin{figure}[h]
+    \centering
+    \includegraphics[width=0.9\linewidth]{figures/bottleneck.png}
+    \caption{Kiến trúc tổng thể mô hình đề xuất với encoder EfficientNet-B4, khối bottleneck và decoder theo kiểu U-Net.}
+    \label{fig:bottleneck}
+\end{figure}
+
+Cụ thể, khối bottleneck bao gồm hai lớp tích chập với kernel kích thước $3\times3$, mỗi lớp được theo sau bởi Batch Normalization và hàm kích hoạt ReLU. Số kênh được giảm từ 448 xuống 256 nhằm giảm chi phí tính toán đồng thời vẫn duy trì khả năng biểu diễn đặc trưng.
+
+Ngoài ra, lớp Dropout2D với xác suất $p=0.3$ được chèn giữa hai lớp tích chập như một cơ chế regularization, giúp giảm hiện tượng overfitting. Điều này đặc biệt quan trọng vì bottleneck là nơi chứa các đặc trưng có mức độ trừu tượng cao và dễ bị học quá mức trên tập huấn luyện.
+
+\subsection{Decoder với Skip Connections}
+
+Decoder gồm 5 khối giải mã tương ứng với 5 cấp độ encoder. Mỗi khối decoder thực hiện:
+
+\begin{enumerate}
+    \item \textbf{Upsampling:} Sử dụng \texttt{F.interpolate} với \texttt{scale\_factor=2} và \texttt{mode="bilinear"} để tăng kích thước không gian lên gấp đôi.
+    \item \textbf{Skip Connection Concatenation:} Ghép nối (concatenate theo chiều kênh) đặc trưng được upsample với đặc trưng tương ứng từ encoder.
+    \item \textbf{ConvBlock:} Hai lớp Conv2D(3×3) + BatchNorm + ReLU để học cách kết hợp thông tin từ hai nguồn.
+\end{enumerate}
+
+\begin{table}[h]
+\centering
+\caption{Cấu trúc chi tiết các khối Decoder}
+\label{tab:decoder}
+\begin{tabular}{ccccc}
+\hline
+\textbf{Khối} & \textbf{Input} & \textbf{Skip từ} & \textbf{Channels in} & \textbf{Channels out} \\
+\hline
+dec4 & $b$ (upsample) & $s_3$ & 256 + 160 = 416 & 128 \\
+dec3 & dec4 (upsample) & $s_2$ & 128 + 56 = 184 & 64 \\
+dec2 & dec3 (upsample) & $s_1$ & 64 + 32 = 96 & 32 \\
+dec1 & dec2 (upsample) & $s_0$ & 32 + 24 = 56 & 16 \\
+dec0 & dec1 (upsample) & -- & 16 & 16 \\
+\hline
+\end{tabular}
+\end{table}
+
+\subsection{Lớp đầu ra}
+
+Sau khối dec0, đặc trưng có kích thước 384×384×16 được đưa qua lớp đầu ra:
+\begin{itemize}
+    \item Conv2D(16 $\rightarrow$ 5, kernel=1) -- \textit{pointwise convolution}
+\end{itemize}
+
+Đầu ra của mô hình là tensor kích thước $B \times 5 \times 384 \times 384$, trong đó mỗi kênh biểu diễn một bản đồ xác suất (logit) tương ứng với một thành phần cấu trúc bảng. 
+
+Trong quá trình suy luận, hàm sigmoid được áp dụng để chuyển các giá trị logit thành xác suất trong khoảng $[0, 1]$. Sau đó, một ngưỡng (thường là 0.5) được sử dụng để nhị phân hóa các bản đồ này thành các mask tương ứng.
+
+Tổng số tham số của mô hình vào khoảng 19.2 triệu, trong đó phần lớn đến từ encoder EfficientNet-B4 được khởi tạo từ trọng số pre-trained trên ImageNet.
+
+\textbf{Thảo luận về lựa chọn tham số:} 
+Việc giữ tổng số tham số của mô hình ở mức vừa phải (dưới 20 triệu) 
+mang lại một số lợi ích quan trọng.
+
+Thứ nhất, mô hình có khả năng hạn chế hiện tượng overfitting khi 
+huấn luyện trên tập dữ liệu có kích thước trung bình (khoảng 30.000 mẫu).
+
+Thứ hai, việc sử dụng encoder pre-trained trên ImageNet giúp mô hình 
+hội tụ nhanh và đạt hiệu năng tốt mà không cần tăng số lượng tham số. 
+Các thí nghiệm sơ bộ cho thấy việc tăng số kênh decoder (tổng tham số 
+~25 triệu) chỉ cải thiện dưới 1\% mIoU, không đủ để bù chi phí tính toán.
+
+% ═══════════════════════════════════════════════════════════
+\section{Chiến lược huấn luyện}
+% ═══════════════════════════════════════════════════════════
+
+\subsection{Hàm mất mát kết hợp Focal, Dice và Boundary-aware BCE}
+\label{sec:combined_loss}
+
+Như đã trình bày trong Mục~\ref{sec:loss_functions} của Chương~\ref{chap:c2},  bài toán phân đoạn cấu trúc bảng gặp nhiều khó khăn như mất cân bằng lớp, ranh giới mỏng và yêu cầu độ chính xác cao tại vùng biên. Để giải quyết các vấn đề này, nghiên cứu sử dụng hàm mất mát tổ hợp gồm Focal Loss, Dice Loss và thành phần tăng trọng số tại vùng biên (Boundary Loss), được áp dụng riêng cho từng kênh đầu ra.
+
+\begin{equation}
+\mathcal{L}_{total} = \frac{1}{C} \sum_{i=1}^{C} w_i \cdot \left( 
+\lambda_F \cdot \mathcal{L}_{Focal}^{(i)} + 
+\lambda_D \cdot \mathcal{L}_{Dice}^{(i)} + 
+\lambda_B \cdot \mathcal{L}_{Boundary}^{(i)} \right)
+\end{equation}
+
+\noindent với $C = 5$ là số kênh đầu ra, các hệ số được lựa chọn 
+như sau:
+
+\subsubsection{Lựa chọn hệ số cân bằng giữa ba loss}
+
+Hệ số $(\lambda_F, \lambda_D, \lambda_B) = (0.4, 0.4, 0.2)$ được 
+thiết lập dựa trên các nguyên tắc:
+
+\begin{itemize}
+    \item \textbf{Focal và Dice cân bằng ($\lambda_F = \lambda_D = 0.4$):} 
+    Hai thành phần này đóng vai trò chính. Focal Loss tối ưu ở mức pixel, tập trung vào các pixel khó như vùng biên và lớp thiểu số. Dice Loss tối ưu trên toàn vùng phân đoạn,  đảm bảo độ chồng lấp tổng thể của mask.
+    
+    \item \textbf{Boundary thấp hơn ($\lambda_B = 0.2$):} 
+    Đây là thành phần phụ trợ, có vai trò "tinh chỉnh" tại biên. Trọng số thấp tránh việc Boundary Loss át đi hai thành phần chính khi giá trị của nó có thể tăng đột biến tại các batch chứa nhiều ranh giới phức tạp.
+\end{itemize}
+
+\subsubsection{Tham số Focal Loss}
+
+Focal Loss trong nghiên cứu sử dụng $\alpha = 0.75$ và $\gamma = 2.0$ theo khuyến nghị từ paper gốc~\cite{lin2017focal}:
+
+\begin{itemize}
+    \item $\gamma = 2.0$: giá trị mặc định được chứng minh hiệu quả trong nhiều bài toán phân đoạn, giúp giảm đáng kể ảnh hưởng của các pixel dễ phân loại.
+    
+    \item $\alpha = 0.75$: ưu tiên lớp foreground (pixel dương) vốn chiếm tỉ lệ nhỏ trong các mask cấu trúc bảng, đặc biệt là col/row boundary mask (chỉ 3--5\% pixel dương).
+\end{itemize}
+
+\subsubsection{Tham số Boundary Loss}
+
+Boundary Loss tăng trọng số BCE tại các pixel biên của ground truth. Cụ thể, mask biên $B$ được trích xuất bằng phép erosion với kernel $3 \times 3$ ($B = t - \text{erode}(t)$), sau đó áp dụng trọng số:
+\begin{equation}
+\text{weight}_{pixel} = \begin{cases}
+6.0 & \text{nếu pixel ở biên (B = 1)} \\
+1.0 & \text{ngược lại}
+\end{cases}
+\end{equation}
+
+Hệ số khuếch đại 6.0 (= 1.0 + 5.0) được chọn nhằm tăng mức độ ưu tiên của mô hình đối với vùng biên vào vùng biên nhưng vẫn duy trì sự ổn định của quá trình tối ưu.
+
+\subsubsection{Lựa chọn channel weights}
+
+Vector trọng số $\mathbf{w} = [2.0, 4.0, 1.0, 2.0, 2.0]$ tương ứng với các kênh [row, col, col\_header và row\_header, span] được thiết kế dựa trên phân tích độ khó và tỉ lệ xuất hiện của từng lớp:
+
+\begin{itemize}
+    \item \textbf{Col (4.0) -- cao nhất:} Col mask rất mỏng (chỉ $\sim$3--5\% pixel dương), là một trong những lớp khó học nhất. Trọng số cao buộc mô hình tập trung vào việc nhận diện ranh giới cột -- vốn là thành phần khó học đối với các mô hình phân đoạn thông thường.
+    
+    \item \textbf{Row, Row\_header, Span (2.0):} Các lớp có độ khó trung bình. Row mask cũng mỏng nhưng số lượng row boundary thường ít hơn col boundary. Row\_header và Span có tần suất xuất hiện thấp hơn nên cần trọng số cao hơn mức cơ sở.
+    
+    \item \textbf{Col\_header (1.0) -- thấp nhất:} Lớp dễ học nhất do vùng tiêu đề thường có đặc trưng thị giác rõ ràng và kích thước lớn hơn, không cần trọng số đặc biệt.
+\end{itemize}
+
+\subsection{Optimizer và Differential Learning Rate}
+
+Optimizer sử dụng \textbf{AdamW} với weight decay $= 10^{-4}$ và learning rate cơ sở $LR = 2 \times 10^{-4}$. Đây là mức learning rate phổ biến cho việc huấn luyện kết hợp encoder pretrained và decoder mới trên tập dữ liệu trung bình, đảm bảo tốc độ hội tụ tốt mà không gây dao động loss.
+
+Chúng tôi áp dụng differential learning rate với 8 nhóm tham số nhằm cân bằng giữa việc giữ kiến thức từ ImageNet và thích nghi với tác vụ mới:
+
+\begin{itemize}
+    \item \textbf{Encoder (EfficientNet-B4):} Learning rate $= LR \times 0.1 = 2 \times 10^{-5}$, học chậm để giữ nguyên phần lớn đặc trưng đã học từ ImageNet, tránh hiện tượng \textit{catastrophic forgetting}.
+    \item \textbf{Decoder (bottleneck, dec4--dec0, out\_conv):} Learning rate $= LR = 2 \times 10^{-4}$, học nhanh hơn để thích nghi với bài toán phân đoạn cấu trúc bảng.
+\end{itemize}
+
+\subsection{Scheduler -- Cosine Annealing Warm Restarts}
+
+Learning rate được điều chỉnh theo chiến lược cosine annealing với warm restarts~\cite{loshchilov2016sgdr}, sử dụng cấu hình $T_0 = 20$, $T_{mult} = 1$, $\eta_{min} = 10^{-6}$. Cụ thể:
+
+\begin{itemize}
+    \item Sau mỗi 20 epoch, learning rate được \textbf{khôi phục} (restart) về giá trị ban đầu, sau đó giảm dần theo hàm cosine xuống $\eta_{min} = 10^{-6}$.
+    \item Với 100 epoch huấn luyện, mô hình trải qua \textbf{5 chu kỳ}, với các điểm restart tại epoch 20, 40, 60 và 80.
+    \item Vì $T_{mult} = 1$, độ dài mỗi chu kỳ giữ nguyên là 20 epoch (không tăng dần).
+\end{itemize}
+
+\textbf{Lý do lựa chọn:} Cosine Annealing Warm Restarts giúp mô hình thoát khỏi local minima bằng cách định kỳ khôi phục learning rate cao. Mỗi chu kỳ là một lần "tinh chỉnh" với LR cao đầu chu kỳ (khám phá) và LR thấp cuối chu kỳ (hội tụ). Hiệu quả của cơ chế này được thể hiện rõ qua việc mIoU tiếp tục cải thiện qua từng cuối chu kỳ trong thực nghiệm (chi tiết tại Chương~\ref{chap:experiment}).
+
+\subsection{Quy trình huấn luyện}
+
+Mô hình EfficientNet-B4 U-Net được huấn luyện trong \textbf{100 epoch} 
+trên tập gồm 27.000 mẫu với batch size $= 8$ bằng GPU Tesla P100 (16GB) 
+của Kaggle. Mô hình có giá trị mIoU cao nhất trên tập validation được 
+lưu lại cho suy luận; nghiên cứu không sử dụng \textit{ensemble} nhằm 
+đảm bảo tính đơn giản và khả năng tái triển khai.
+
+\subsection{Các kỹ thuật tối ưu hóa huấn luyện}
+
+Ba kỹ thuật chính được áp dụng để nâng cao hiệu quả và ổn định huấn luyện:
+
+\begin{itemize}
+    \item \textbf{Mixed Precision Training (AMP):} Sử dụng \texttt{torch.amp.autocast} kết hợp \texttt{GradScaler} để tự động chuyển một số phép tính sang \texttt{float16}, giúp giảm ~40\% bộ nhớ GPU và tăng tốc huấn luyện 1.5--2 lần. Đây là yếu tố quan trọng cho phép huấn luyện EfficientNet-B4 với input $384 \times 384$ và batch size 8 trên GPU 16GB.
+
+    \item \textbf{Gradient Clipping:} Giới hạn chuẩn (norm) của gradient ở mức 1.0 nhằm tránh hiện tượng \textit{exploding gradient}, đặc biệt ở các epoch đầu khi loss còn cao.
+
+    \item \textbf{Early Stopping:} Theo dõi mIoU validation với \texttt{patience} $= 15$ epoch. Trong thực nghiệm, mô hình hoàn thành đủ 100 epoch mà không kích hoạt early stopping, cho thấy mô hình vẫn tiếp tục cải thiện đến cuối quá trình huấn luyện -- một phần nhờ hiệu ứng Cosine Warm Restarts.
+\end{itemize}
+
+\subsection{Quản lý Checkpoint}
+
+Do giới hạn thời gian sử dụng GPU trên Kaggle (tối đa 12 giờ/session, trong khi 100 epoch cần $\sim$24 giờ), nghiên cứu thiết kế cơ chế lưu trữ checkpoint nhằm đảm bảo khả năng khôi phục và đánh giá sau huấn luyện:
+
+\begin{itemize}
+    \item \texttt{last\_checkpoint.pt}: lưu sau mỗi epoch, bao gồm trạng thái đầy đủ của model, optimizer, scheduler, scaler (AMP) và toàn bộ lịch sử huấn luyện (loss, mIoU theo từng kênh).
+    \item \texttt{best\_model.pt}: cập nhật mỗi khi mIoU trên tập validation đạt giá trị cao nhất mới.
+    \item \texttt{checkpoint\_epochXX.pt}: lưu định kỳ mỗi 5 epoch để phục vụ phân tích quá trình huấn luyện sau này.
+    \item Tự động đồng bộ checkpoint lên Kaggle Dataset thông qua Kaggle API sau mỗi 5 epoch và mỗi khi đạt best mIoU mới, đảm bảo an toàn dữ liệu trước nguy cơ mất kernel giữa chừng.
+\end{itemize}
+
+Cơ chế này cho phép huấn luyện 100 epoch qua nhiều session Kaggle khác nhau bằng cách resume từ \texttt{last\_checkpoint.pt}, đảm bảo tính liên tục của quá trình tối ưu hóa.
+
+Do giới hạn 12 giờ/session GPU của Kaggle (trong khi 100 epoch cần khoảng 24 giờ), nghiên cứu thiết kế cơ chế lưu checkpoint theo 3 mức: \texttt{last\_checkpoint.pt} (sau mỗi epoch, bao gồm trạng thái đầy đủ của model, optimizer, scheduler, scaler (AMP) và toàn bộ lịch sử huấn luyện (loss, mIoU theo từng kênh),
+\texttt{best\_model.pt} (khi đạt mIoU validation cao nhất), và 
+\texttt{checkpoint\_epochXX.pt} (định kỳ 5 epoch, phục vụ phân tích và đảm bảo an toàn dữ liệu trước nguy cơ mất kernel giữa chừng). 
+Các checkpoint được tự động đồng bộ lên Kaggle Dataset qua Kaggle API 
+để đảm bảo an toàn dữ liệu, cho phép huấn luyện 100 epoch qua nhiều 
+session bằng cách resume từ \texttt{last\_checkpoint.pt}.
+
+% ═══════════════════════════════════════════════════════════
+\section{Quy trình hậu xử lý và tái cấu trúc bảng}
+% ═══════════════════════════════════════════════════════════
+
+\subsection{Tổng quan quy trình hậu xử lý}
+
+Sau khi mô hình sinh ra 5 mặt nạ nhị phân, quy trình hậu xử lý khôi phục cấu trúc lưới bảng qua các bước:
+
+\begin{enumerate}
+
+    \item \textbf{Trích xuất ranh giới hàng và cột:}  
+    Row/Column mask được hậu xử lý bằng morphological operations và horizontal/vertical projection profiles nhằm xác định các đường phân cách hàng và cột.
+
+    \item \textbf{Tái tạo lưới ô bảng:}  
+    Từ các đường phân cách đã xác định, hệ thống tái tạo lưới ô bảng và xác định toạ độ của từng ô.
+
+    \item \textbf{Phát hiện và hợp nhất ô gộp:}  
+    Span mask được sử dụng để phát hiện các vùng ô gộp và hợp nhất các ô liền kề thuộc cùng vùng span.
+
+    \item \textbf{Hiệu chỉnh hàng tiêu đề bằng OCR:}  
+    Các hàng tiêu đề được tinh chỉnh bằng OCR nhằm cải thiện khả năng nhận diện tiêu đề nhiều cột hoặc nhiều dòng.
+
+    \item \textbf{Trích xuất văn bản bằng OCR:}  
+    Nội dung văn bản trong từng ô được nhận dạng bằng PaddleOCR theo cơ chế batch inference để tăng tốc độ xử lý.
+
+    \item \textbf{Hậu xử lý cấu trúc bảng:}  
+    Kết quả OCR được hậu xử lý nhằm loại bỏ các thành phần nhiễu và chuẩn hoá cấu trúc bảng.
+
+    \item \textbf{Chuyển đổi sang định dạng Markdown:}  
+    Bảng sau cùng được chuyển đổi sang định dạng Markdown pipe table phục vụ cho các hệ thống RAG và LLM.
+
+\end{enumerate}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth,height=0.6\textheight,keepaspectratio]{figures/pipeline_7steps_doc.png}
+    \caption{Tổng quan quy trình hậu xử lý cho việc khôi phục cấu trúc bảng và trích xuất văn bản.}
+    \label{fig:pipeline_5steps}
+\end{figure}
+
+\subsection{Tiền xử lý và giả định}
+
+Ảnh đầu vào được resize trực tiếp về kích thước \(384 \times 384\) pixel bằng phép nội suy bilinear mà không giữ nguyên tỉ lệ ban đầu. Các toạ độ ô bảng được xác định trong không gian ảnh đã resize, sau đó được ánh xạ ngược về ảnh gốc thông qua hệ số tỉ lệ theo chiều rộng và chiều cao tương ứng.
+
+\textbf{Lý do chọn \(384 \times 384\):}  
+Các kích thước lớn hơn (ví dụ \(512 \times 512\)) làm tăng đáng kể chi phí tính toán và bộ nhớ GPU trong quá trình huấn luyện mô hình phân đoạn. Ngược lại, kích thước \(384 \times 384\) vẫn đủ để bảo toàn các đường kẻ mảnh và ký tự kích thước nhỏ trong bảng. Ngoài ra, đây cũng là kích thước được sử dụng phổ biến trong các kiến trúc xử lý ảnh hiện đại như ViT và Swin Transformer, đồng thời cho phép sử dụng batch size lớn hơn trong quá trình huấn luyện.
+
+\subsection{Trích xuất ranh giới hàng và cột}
+
+Các mặt nạ Row và Column đầu ra từ mô hình thường chứa nhiễu và không liên tục.  
+Để trích xuất các đường phân cách chính xác, hệ thống áp dụng các phép toán hình thái học nhằm giữ lại các cấu trúc tuyến tính dài và loại bỏ nhiễu cục bộ.
+
+Cụ thể, phép morphological opening với kernel kích thước lớn theo từng hướng (ngang cho hàng, dọc cho cột) được sử dụng để chỉ giữ lại các thành phần có dạng đường thẳng dài.  
+Sau đó, phép giãn (dilation) nhẹ được áp dụng để nối các đoạn bị đứt.
+
+Từ các mặt nạ đã xử lý, hệ thống thực hiện phép chiếu (projection) theo trục tương ứng để thu được vector cường độ một chiều.  
+Các vị trí có giá trị lớn hơn một ngưỡng tương đối (so với giá trị cực đại) được xem là ứng viên của đường phân cách.
+
+Các điểm liên tiếp thoả mãn điều kiện được gom lại thành một đoạn, và vị trí trung tâm của đoạn được chọn làm toạ độ của đường phân cách.  
+Ngoài ra, khoảng cách tối thiểu giữa hai đường được áp dụng để tránh phát hiện trùng lặp.
+
+\subsection{Tái tạo lưới ô}
+
+Từ các vị trí đường phân cách hàng $\{y_i\}$ và cột $\{x_j\}$, lưới ô được xây dựng bằng cách kết hợp các khoảng liên tiếp theo hai chiều.  
+Mỗi ô được xác định bởi một hình chữ nhật với toạ độ $(x_j, y_i, x_{j+1}, y_{i+1})$ trong không gian ảnh đã co giãn.
+
+Để đảm bảo tính chính xác khi trích xuất nội dung, các toạ độ này được ánh xạ ngược về ảnh gốc thông qua tỉ lệ giữa kích thước ảnh gốc và ảnh đã chuẩn hoá.  
+
+Trong phiên bản hiện tại, mỗi ô được xem là một đơn vị độc lập với kích thước lưới $1\times1$, chưa xét đến các trường hợp ô gộp.
+
+\subsection{Phát hiện và hợp nhất ô gộp}
+
+Mặt nạ Spanning Cell từ mô hình được sử dụng để xác định các vùng 
+ô gộp theo chiều ngang (colspan). Tuy nhiên, trong nhiều trường hợp, 
+các vùng span liền kề có thể bị dự đoán dính vào nhau, đặc biệt khi 
+các ô gộp nằm sát nhau trong bảng. Để khắc phục hiện tượng này, hệ 
+thống áp dụng quy trình gồm ba bước:
+
+\begin{enumerate}
+    \item \textbf{Chia tách vùng span bằng các đường phân cách:}  
+    Các vị trí phân cách hàng và cột của bảng được sử dụng như các 
+    ``tường ảo'' để chia tách span mask, giúp ngăn hiện tượng các vùng ô gộp bị nối nhầm qua ranh giới của lưới bảng.
+
+    \item \textbf{Xác định các vùng span độc lập:}  
+    Sau bước chia tách, hệ thống phân tích các vùng liên thông trên 
+    span mask nhằm xác định các vùng ô gộp riêng biệt. Các vùng có kích thước quá nhỏ được loại bỏ để giảm nhiễu trong quá trình xử lý.
+
+    \item \textbf{Hợp nhất các ô thuộc cùng vùng span:}  
+    Các ô bảng liền kề thuộc cùng một vùng span sẽ được hợp nhất lại 
+    thành một ô colspan duy nhất, từ đó khôi phục cấu trúc ô gộp của bảng.
+\end{enumerate}
+
+\subsection{Trích xuất văn bản bằng PaddleOCR}
+
+Quy trình trích xuất văn bản được chia thành hai nhánh tuỳ theo 
+loại row:
+
+\subsubsection{Header rows: OCR-driven cell detection}
+
+Đối với các hàng tiêu đề, nghiên cứu áp dụng phương pháp OCR-driven 
+thay cho cách phân tách dựa hoàn toàn trên span mask. Nguyên nhân là 
+các vùng span trong phần header thường bị dự đoán dính liền nhau, đặc 
+biệt ở các tiêu đề nhiều cột, khiến việc tách ô bằng phân tích hình 
+thái học trở nên khó khăn.
+
+Quy trình thực hiện gồm ba bước chính. Trước hết, toàn bộ chiều ngang 
+của từng hàng tiêu đề được cắt từ ảnh gốc và đưa vào mô hình OCR nhằm 
+thu được đầy đủ các vùng văn bản tiêu đề. Tiếp theo, các vùng văn bản 
+được mở rộng và hiệu chỉnh dựa trên khoảng cách giữa các cụm chữ nhằm 
+tăng khả năng bao phủ các tiêu đề trải dài qua nhiều cột. Cuối cùng, 
+các vùng văn bản được ánh xạ vào các cột tương ứng của bảng và hợp nhất khi cần thiết để xử lý các trường hợp tiêu đề nhiều dòng hoặc nhiều cụm.
+
+Phương pháp này tận dụng khả năng của OCR trong việc nhận biết các khoảng trắng tự nhiên giữa các khối văn bản, từ đó cải thiện đáng kể khả năng tái tạo cấu trúc header phức tạp.
+
+\subsubsection{Data cells: cell-level OCR}
+
+Đối với các ô dữ liệu thông thường, mỗi ô được cắt trực tiếp từ ảnh gốc và trải qua các bước tiền xử lý nhằm nâng cao chất lượng nhận dạng, bao gồm chuyển ảnh xám, tăng cường độ tương phản và chuẩn hoá kích thước đầu vào. Các ô có kích thước nhỏ được phóng to thích ứng để cải thiện khả năng nhận dạng ký tự nhỏ hoặc mờ.
+
+Toàn bộ các ô sau tiền xử lý được gom thành batch và đưa vào PaddleOCR trong một lần suy luận nhằm tận dụng khả năng xử lý song song của phần cứng, giúp giảm đáng kể thời gian xử lý so với phương pháp OCR tuần tự từng ô.
+
+Kết quả OCR sau cùng được hậu xử lý nhằm loại bỏ ký tự nhiễu, chuẩn hoá khoảng trắng và hiệu chỉnh các định dạng số hoặc ký hiệu khoa học thường xuất hiện trong bảng biểu.
+
+\subsection{Hậu xử lý cấu trúc bảng}
+
+Sau khi OCR hoàn tất, ba bước hậu xử lý được áp dụng theo thứ tự 
+để loại bỏ các artefact phổ biến từ mô hình phân đoạn:
+
+\begin{enumerate}
+    \item \textbf{Loại bỏ cột ở rìa:}  
+    Trong một số trường hợp, mô hình dự đoán nhầm đường phân cách 
+    dọc trùng với viền ngoài của bảng, dẫn đến xuất hiện các cột 
+    rỗng ở biên trái hoặc biên phải. Các cột không chứa nội dung 
+    văn bản được phát hiện và loại bỏ nhằm đảm bảo cấu trúc bảng 
+    phản ánh đúng dữ liệu thực tế.
+
+    \item \textbf{Loại bỏ footer ngoài bảng:}  
+    Một số tài liệu PubMed chứa các dòng chú thích như 
+    ``Author manuscript'', ``available in PMC'' hoặc DOI 
+    ngay phía dưới bảng. Các dòng này đôi khi bị mô hình 
+    phân đoạn nhầm thành một phần của bảng. Hệ thống sử dụng 
+    tập luật dựa trên biểu thức chính quy để phát hiện và 
+    loại bỏ các hàng không thuộc nội dung bảng.
+
+    \item \textbf{Loại bỏ hàng rỗng và tái cấu trúc chỉ số:}  
+    Sau các bước hậu xử lý, những hàng không chứa nội dung 
+    hợp lệ được loại bỏ. Chỉ số hàng và cột của các ô còn lại 
+    sau đó được tái sắp xếp để đảm bảo tính liên tục và nhất quán 
+    của cấu trúc bảng.
+\end{enumerate}
+
+\section{Định dạng đầu ra cho hệ thống RAG}
+
+\subsection{Tạo bảng Markdown từ lưới ô}
+
+Sau khi nhận diện văn bản, mỗi ô được biểu diễn dưới dạng cấu trúc dữ liệu gồm chỉ số hàng, chỉ số cột và nội dung văn bản đã chuẩn hoá. Từ tập các ô này, hệ thống tái tạo bảng dưới dạng ma trận hai chiều, trong đó số hàng và số cột được xác định dựa trên phạm vi chỉ số trong tập dữ liệu đầu vào.
+
+Đối với ô spanning theo chiều ngang (\textit{column spanning}), nội dung được gán cho ô bắt đầu của vùng span, các vị trí còn lại được giữ rỗng do Markdown không hỗ trợ biểu diễn colspan tường minh. Ma trận sau đó được chuyển sang định dạng \textbf{Markdown pipe table} bằng cách nối các phần tử trong cùng hàng bằng ký tự \texttt{|}, xem hàng đầu tiên là tiêu đề và thêm dòng phân cách \texttt{---} theo cú pháp Markdown và giữ nguyên thứ tự các hàng và cột của bảng.
+
+\subsection{Tích hợp vào hệ thống RAG}
+
+Sau khi bảng được chuyển đổi thành chuỗi Markdown, dữ liệu này được sử dụng như một document độc lập trong hệ thống RAG.
+
+Như minh họa trong Hình~\ref{fig:ragtab_pipeline}, chuỗi Markdown được đưa qua mô hình embedding để tạo vector biểu diễn và lưu trữ trong cơ sở dữ liệu vector. Khi người dùng đặt câu hỏi liên quan đến dữ liệu bảng, hệ thống sẽ truy xuất bảng phù hợp nhất dựa trên độ tương đồng vector, sau đó đưa nội dung bảng vào ngữ cảnh của mô hình ngôn ngữ lớn để sinh câu trả lời.
+
+Nhờ biểu diễn dưới dạng Markdown, các mô hình ngôn ngữ như GPT-4, Gemini hay Claude có thể trực tiếp đọc hiểu cấu trúc bảng, xác định mối quan hệ giữa hàng và cột, đồng thời thực hiện các phép suy luận hoặc so sánh dữ liệu mà không cần chuyển đổi sang các định dạng phức tạp hơn như JSON hay SQL.
+
+% ═══════════════════════════════════════════════════════════
+\section{Tổng kết chương}
+% ═══════════════════════════════════════════════════════════
+
+Chương này đã trình bày phương pháp đề xuất gồm 5 thành phần chính: (1) tập dữ liệu 30.000 mẫu từ PubTables-1M với 5 ground truth mask biểu diễn ranh giới hàng, ranh giới cột, tiêu đề cột, tiêu đề hàng và ô gộp; (2) mô hình EfficientNet-B4 U-Net (~19.2M tham số) với encoder pretrained và decoder kèm skip connections; (3) hàm loss tổ hợp Focal/Dice/Boundary với channel weights được tinh chỉnh theo độ khó từng lớp; (4) quy trình hậu xử lý gồm trích xuất ranh giới, hợp nhất ô gộp và OCR theo batch với hai nhánh xử lý riêng cho header và data cells; và (5) đầu ra Markdown pipe table phục 
+vụ tích hợp vào hệ thống RAG.
+
+Chương~\ref{chap:experiment} sẽ trình bày kết quả thực nghiệm, bao gồm quá trình huấn luyện, đánh giá định lượng trên tập validation và so sánh với các phương pháp liên quan.
