@@ -1,2 +1,4 @@
 [core]
     autostage = true
+['remote "calkit"']
+    url = ck://tai03102004/project-final
