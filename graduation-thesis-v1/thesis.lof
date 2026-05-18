@@ -1,0 +1,15 @@
+\addvspace {10\p@ }
+\contentsline {figure}{\numberline {1.1}{\ignorespaces Ví dụ hình ảnh bảng biểu đầu vào}}{2}{figure.caption.2}%
+\addvspace {10\p@ }
+\contentsline {figure}{\numberline {2.1}{\ignorespaces Kiến trúc U-Net với cấu trúc encoder-decoder đối xứng, trích từ \cite {ronneberger2015unet}}}{7}{figure.caption.3}%
+\contentsline {figure}{\numberline {2.2}{\ignorespaces Phương pháp compound scaling trong EfficientNet \cite {tan2019efficientnet}}}{9}{figure.caption.4}%
+\addvspace {10\p@ }
+\contentsline {figure}{\numberline {3.1}{\ignorespaces Kết quả huấn luyện Unet qua 60 epoch: (a) Train/Validation Loss; (b) Validation mIoU theo epoch; (c) IoU từng thành phần cấu trúc bảng.}}{21}{figure.caption.17}%
+\contentsline {figure}{\numberline {3.2}{\ignorespaces Ví dụ minh hoạ trường hợp hai hàng không chồng lấn và hai hàng chồng lấn khi xác định row boundary}}{23}{figure.caption.19}%
+\contentsline {figure}{\numberline {3.3}{\ignorespaces Ví dụ ảnh bảng gốc và năm loại ground truth mask gồm: Row Boundary, Column Boundary, Column Header, Row Header và Spanning Cell sau bước tiền xử lý. Hai mask Row và Column được làm dày để tăng mật độ pixel dương trước khi huấn luyện.}}{25}{figure.caption.21}%
+\contentsline {figure}{\numberline {3.4}{\ignorespaces Kiến trúc tổng thể mô hình đề xuất với encoder EfficientNet-B4, khối bottleneck và decoder theo kiểu U-Net.}}{28}{figure.caption.23}%
+\contentsline {figure}{\numberline {3.5}{\ignorespaces Tổng quan quy trình hậu xử lý cho việc khôi phục cấu trúc bảng và trích xuất văn bản.}}{36}{figure.caption.29}%
+\addvspace {10\p@ }
+\contentsline {figure}{\numberline {4.1}{\ignorespaces Kết quả huấn luyện EfficientNet-B4 U-Net qua 100 epoch: (a) Train/Validation Loss; (b) Validation mIoU theo epoch; (c) IoU từng thành phần cấu trúc bảng.}}{43}{figure.caption.33}%
+\contentsline {figure}{\numberline {4.2}{\ignorespaces Ví dụ lỗi trích xuất bảng: thiếu ký tự đặc biệt (như $\pm $) và lỗi nhận dạng từ vựng tiếng Anh do OCR.}}{45}{figure.caption.35}%
+\contentsline {figure}{\numberline {4.3}{\ignorespaces Ví dụ sử dụng RagTable trong quy trình RAG để truy xuất và suy luận từ dữ liệu bảng.}}{48}{figure.caption.38}%

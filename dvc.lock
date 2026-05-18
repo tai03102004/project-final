@@ -1,0 +1,97 @@
+schema: '2.0'
+stages:
+  collect-data:
+    cmd: calkit xenv -n py --no-check -- python scripts/collect-data.py
+    deps:
+    - path: .calkit/env-locks/py
+      hash: md5
+      md5: b195e8d274f75b5f4ba8642c2ce9f2ca.dir
+      size: 693
+      nfiles: 3
+    - path: scripts/collect-data.py
+      hash: md5
+      md5: c001a466819572a44e286ff9738514b9
+      size: 383
+    outs:
+    - path: data/raw/data.csv
+      hash: md5
+      md5: 6a7da9292a60944dd1008dc348eafade
+      size: 43642
+  plot-voltage:
+    cmd: calkit xenv -n py --no-check -- python scripts/plot-voltage.py
+    deps:
+    - path: .calkit/env-locks/py
+      hash: md5
+      md5: b195e8d274f75b5f4ba8642c2ce9f2ca.dir
+      size: 693
+      nfiles: 3
+    - path: data/raw/data.csv
+      hash: md5
+      md5: 6a7da9292a60944dd1008dc348eafade
+      size: 43642
+    - path: scripts/plot-voltage.py
+      hash: md5
+      md5: 087a567a0c0f6199a908399013d564a1
+      size: 297
+    outs:
+    - path: figures/voltage-time-series.png
+      hash: md5
+      md5: 7da581ec3035fdead447c4dff8963481
+      size: 44351
+  build-paper:
+    cmd: calkit latex build -e tex --no-check paper/paper.tex
+    deps:
+    - path: .calkit/env-locks/tex
+      hash: md5
+      md5: 6e6fd137d3e11267da50d89f781b0552.dir
+      size: 2294
+      nfiles: 2
+    - path: figures
+      hash: md5
+      md5: 96ef18d41535b1399d3739bfa0a6e1e7.dir
+      size: 44376
+      nfiles: 2
+    - path: paper/paper.tex
+      hash: md5
+      md5: 09f2923d7ec5a75fefe95497d6e177cd
+      size: 678
+    outs:
+    - path: paper/paper.pdf
+      hash: md5
+      md5: 301ceed1e77ec88eff5e722e00ef8e2b
+      size: 94069
+  build-graduation-thesis-v1:
+    cmd: calkit latex build -e tex --no-check graduation-thesis-v1/thesis.tex
+    deps:
+    - path: .calkit/env-locks/tex
+      hash: md5
+      md5: 6e6fd137d3e11267da50d89f781b0552.dir
+      size: 2294
+      nfiles: 2
+    - path: graduation-thesis-v1/chapters
+      hash: md5
+      md5: 3a280070b0f4ddf1161331aaeac630bd.dir
+      size: 123364
+      nfiles: 11
+    - path: graduation-thesis-v1/cover.tex
+      hash: md5
+      md5: fb5fccc5fb874b04f0812736e0d31adf
+      size: 3109
+    - path: graduation-thesis-v1/figures
+      hash: md5
+      md5: 5a9b8b4d2e12b0300f689bdd5d0f85bd.dir
+      size: 6179741
+      nfiles: 13
+    - path: graduation-thesis-v1/references.bib
+      hash: md5
+      md5: 81449d599903ddd75ea99ba5df6b1b98
+      size: 4836
+    - path: graduation-thesis-v1/thesis.tex
+      hash: md5
+      md5: 96f31e2b095eef25334e8d7effcb3f56
+      size: 5756
+    outs:
+    - path: graduation-thesis-v1/thesis.pdf
+      hash: md5
+      md5: 191a9699f1b51b026414791f34fe628a
+      size: 5237656
