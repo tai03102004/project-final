@@ -58,7 +58,7 @@ stages:
     outs:
     - path: paper/paper.pdf
       hash: md5
-      md5: 301ceed1e77ec88eff5e722e00ef8e2b
+      md5: 6850ee0cc16b02ad682b0cbb16e6716a
       size: 94069
   build-graduation-thesis-v1:
     cmd: calkit latex build -e tex --no-check graduation-thesis-v1/thesis.tex
@@ -93,5 +93,5 @@ stages:
     outs:
     - path: graduation-thesis-v1/thesis.pdf
       hash: md5
-      md5: 191a9699f1b51b026414791f34fe628a
+      md5: 3f0a77d6c49a067b7b262cfbdcc5f953
       size: 5237656
